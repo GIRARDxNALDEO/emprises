@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react'
 import L from 'leaflet'
+import {Layers3,PenLine,Upload,ChevronDown,RotateCcw} from 'lucide-react'
 import 'leaflet/dist/leaflet.css'
 import type {ZoneJson} from '../lib/exports'
 import {supabase} from '../lib/supabase'
@@ -18,9 +19,12 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
  const bufferLayer=useRef<L.LayerGroup|null>(null)
  const parcelLayer=useRef<L.TileLayer.WMS|null>(null)
  const restrictionLayer=useRef<L.TileLayer.WMS|null>(null)
+ const rteLayer=useRef<L.TileLayer.WMS|null>(null)
  const baseLayer=useRef<L.TileLayer|null>(null)
  const [showParcels,setShowParcels]=useState(false)
  const [showRestrictions,setShowRestrictions]=useState(false)
+ const [showRte,setShowRte]=useState(false)
+ const [rteError,setRteError]=useState(false)
  const [restrictionsOpacity,setRestrictionsOpacity]=useState(70)
  const [restrictionsError,setRestrictionsError]=useState(false)
  const [drawingMode,setDrawingMode]=useState(false)
@@ -63,7 +67,7 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
    if(!liveLine.current)liveLine.current=L.polyline([last,evt.latlng],{color:'#45e7de',weight:2,dashArray:'4 6',interactive:false}).addTo(m)
    else liveLine.current.setLatLngs([last,evt.latlng])
   })
-  return()=>{m.remove();map.current=null;group.current=null;draft.current=null;vertexLayer.current=null;editLayer.current=null;bufferLayer.current=null;liveLine.current=null;searchMarker.current=null;restrictionLayer.current=null}
+  return()=>{m.remove();map.current=null;group.current=null;draft.current=null;vertexLayer.current=null;editLayer.current=null;bufferLayer.current=null;liveLine.current=null;searchMarker.current=null;restrictionLayer.current=null;rteLayer.current=null}
  },[])
  useEffect(()=>{
   if(!map.current)return
@@ -109,6 +113,21 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
   restrictionLayer.current=overlay
   return()=>{overlay.off();overlay.remove();if(restrictionLayer.current===overlay)restrictionLayer.current=null}
  },[showRestrictions,restrictionsOpacity])
+ useEffect(()=>{
+  if(!map.current)return
+  rteLayer.current?.remove();rteLayer.current=null
+  if(!showRte){setRteError(false);return}
+  // RTE transport power lines, GeoBretagne OGC WMS (indicative, not a flight obstacle survey).
+  setRteError(false)
+  const layer=L.tileLayer.wms('https://geobretagne.fr/geoserver/rte/wms',{
+   layers:'rte:lignes_aeriennes',format:'image/png',transparent:true,version:'1.1.1',
+   opacity:.9,attribution:'Réseau RTE © RTE / GéoBretagne',maxZoom:19,
+   maxNativeZoom:15,updateWhenIdle:true,updateWhenZooming:false,keepBuffer:1
+  })
+  layer.on('tileerror',()=>setRteError(true))
+  layer.addTo(map.current);rteLayer.current=layer
+  return()=>{layer.off();layer.remove();if(rteLayer.current===layer)rteLayer.current=null}
+ },[showRte])
  useEffect(()=>{
   if(!group.current)return
   group.current.clearLayers()
@@ -227,17 +246,32 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
   <div className="panel-head"><h3>Carte et emprises</h3><span className="hint">Dessin simplifié de polygones · EPSG:4326</span></div>
   <form className="map-search" onSubmit={searchPlace}><input aria-label="Rechercher une adresse ou une commune" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Rechercher une adresse, commune, lieu-dit…"/><button type="submit" disabled={searching}>{searching?'Recherche…':'Rechercher'}</button></form>
   {places.length>0&&<div className="map-search-results" role="listbox" aria-label="Résultats de recherche">{places.map((p,i)=><button type="button" key={`${p.lng}-${p.lat}-${i}`} className="ghost" onClick={()=>goToPlace(p)}>{p.label}</button>)}</div>}
-  <div className="map-toolbar"><label className="parcel-toggle"><input type="checkbox" checked={showContingency} onChange={e=>setShowContingency(e.target.checked)}/> Afficher contingence STS-01 (+10 m)</label><label className="parcel-toggle"><input type="checkbox" checked={showGroundBuffer} onChange={e=>setShowGroundBuffer(e.target.checked)} disabled={!altitudeAgl||altitudeAgl<=0}/> Tampon sol indicatif 1:1 {altitudeAgl?('('+altitudeAgl+' m)'):'(hauteur non définie)'}</label><select aria-label="Fond cartographique" value={base} onChange={e=>setBase(e.target.value as typeof base)}><option value="osm">Plan OpenStreetMap</option><option value="ortho">Orthophoto IGN</option></select><label className="parcel-toggle"><input type="checkbox" checked={showParcels} onChange={e=>setShowParcels(e.target.checked)}/> Contours cadastraux</label><label className="parcel-toggle"><input type="checkbox" checked={showRestrictions} onChange={e=>setShowRestrictions(e.target.checked)}/> Restrictions UAS (DGAC)</label>
-    {canEdit&&<><input aria-label="Nom de zone" value={name} onChange={e=>setName(e.target.value)} placeholder="Nom de zone"/>
-    <select aria-label="Type de levé" value={tech} onChange={e=>setTech(e.target.value as typeof tech)}><option value="lidar">LiDAR</option><option value="photogrammetrie">Photogrammétrie</option></select>
-    <label className="file-import">Importer KML<input type="file" accept=".kml,application/vnd.google-earth.kml+xml" disabled={busy} onChange={e=>{const file=e.target.files?.[0];if(file)void importKmlFile(file);e.target.value=""}}/></label>
-    <button onClick={()=>setDrawingMode(!drawingMode)}>{drawingMode?'Pause dessin':'Dessiner une zone'}</button>
-    <button className="ghost" disabled={!points} onClick={undoPoint}>Retirer dernier point</button>
-    <button disabled={points<3} onClick={save}>Enregistrer ({points} points)</button><button className="ghost" onClick={reset}>Annuler</button></>}
+  <div className="map-workbar">
+   <div className="map-primary-actions">
+    {canEdit&&<><label className="map-file-action"><Upload size={16}/> Importer KML<input type="file" accept=".kml,application/vnd.google-earth.kml+xml" disabled={busy} onChange={e=>{const file=e.target.files?.[0];if(file)void importKmlFile(file);e.target.value=""}}/></label><button type="button" className={drawingMode?'map-action-active':''} onClick={()=>setDrawingMode(!drawingMode)}><PenLine size={16}/>{drawingMode?'Terminer le dessin':'Dessiner une emprise'}</button></>}
+    <details className="map-layer-menu">
+     <summary><Layers3 size={17}/> Couches et fonds <ChevronDown size={15}/>{[showParcels,showRestrictions,showRte,showContingency,showGroundBuffer].filter(Boolean).length>0&&<span className="map-layer-count">{[showParcels,showRestrictions,showRte,showContingency,showGroundBuffer].filter(Boolean).length}</span>}</summary>
+     <div className="map-layer-panel"><h4>Fonds cartographiques</h4><label>Fond de carte<select value={base} onChange={e=>setBase(e.target.value as typeof base)}><option value="osm">Plan OpenStreetMap</option><option value="ortho">Orthophotographie IGN</option></select></label>
+      <h4>Surcouches opérationnelles</h4>
+      <label className="map-layer-choice"><input type="checkbox" checked={showParcels} onChange={e=>setShowParcels(e.target.checked)}/> Cadastre</label>
+      <label className="map-layer-choice"><input type="checkbox" checked={showRestrictions} onChange={e=>setShowRestrictions(e.target.checked)}/> Restrictions UAS (DGAC)</label>
+      <label className="map-layer-choice"><input type="checkbox" checked={showRte} onChange={e=>setShowRte(e.target.checked)}/> Lignes haute tension RTE</label>
+      <h4>Enveloppes de sécurité</h4>
+      <label className="map-layer-choice"><input type="checkbox" checked={showContingency} onChange={e=>setShowContingency(e.target.checked)}/> Contingence STS-01 (+10 m)</label>
+      <label className="map-layer-choice"><input type="checkbox" checked={showGroundBuffer} onChange={e=>setShowGroundBuffer(e.target.checked)} disabled={!altitudeAgl||altitudeAgl<=0}/> Tampon sol indicatif 1:1 {altitudeAgl?('('+altitudeAgl+' m)'):'(hauteur non définie)'}</label>
+      {showRestrictions&&<label>Opacité restrictions UAS <input type="range" min="20" max="100" step="10" value={restrictionsOpacity} onChange={e=>setRestrictionsOpacity(Number(e.target.value))}/></label>}
+      <p className="hint">Les couches de sécurité et les lignes RTE ne sont pas incluses dans le KML de vol. Contrôler les données et le terrain avant toute mission.</p>
+     </div>
+    </details>
+   </div>
+   {canEdit&&<div className="map-draw-actions"><label>Nom <input aria-label="Nom de zone" value={name} onChange={e=>setName(e.target.value)} placeholder="Zone 1"/></label><label>Acquisition<select aria-label="Type de levé" value={tech} onChange={e=>setTech(e.target.value as typeof tech)}><option value="lidar">LiDAR</option><option value="photogrammetrie">Photogrammétrie</option></select></label>
+    <button className="ghost" type="button" disabled={!points} onClick={undoPoint}>Retirer un point</button><button type="button" disabled={points<3} onClick={()=>void save()}>Enregistrer {points>0?'('+points+')':''}</button><button className="map-quiet-button" type="button" onClick={reset}><RotateCcw size={14}/> Annuler</button>
+   </div>}
   </div>
   {canEdit&&zones.length>0&&<div className="zone-edit-list"><strong>Modifier les emprises enregistrées</strong><div>{zones.map(z=><button type="button" className="ghost" key={z.id} onClick={()=>startEdit(z)} disabled={busy}>{z.name} · Modifier la forme</button>)}</div></div>}
   {editId&&editGeometry&&<div className="zone-edit-panel"><strong>Édition des sommets</strong><label>Nom<input value={editName} onChange={e=>setEditName(e.target.value)}/></label><label>Technique<select value={editTech} onChange={e=>setEditTech(e.target.value as typeof editTech)}><option value="lidar">LiDAR</option><option value="photogrammetrie">Photogrammétrie</option></select></label><button disabled={busy} onClick={()=>void saveEdit()}>Enregistrer la forme modifiée</button><button type="button" className="ghost" onClick={cancelEdit}>Annuler</button></div>}
   {(showContingency||showGroundBuffer)&&<p className="hint">Bandes de visualisation indicatives : +10 m en STS-01, tampon sol 1:1 facultatif selon le régime. Ce ne sont pas des calculs de périmètres réglementaires validés. Jamais inclus dans le KML de vol.</p>}
+  {(rteError||showRte)&&<div className="map-rte-note">{rteError&&<strong>Couche RTE indisponible : vérifie la source officielle.</strong>}<span>RTE : localisation indicative des lignes du réseau de transport. Ne remplace pas une reconnaissance terrain ou les vérifications d’obstacles.</span><a href="https://odre.opendatasoft.com/explore/dataset/lignes-aeriennes-rte-nv/" target="_blank" rel="noopener noreferrer">Données RTE récentes</a></div>}
   {showRestrictions&&<div className="uas-panel"><div className="uas-panel-top"><strong>Restrictions UAS — catégorie Ouverte</strong><label>Opacité <input type="range" min="20" max="100" step="10" value={restrictionsOpacity} onChange={e=>setRestrictionsOpacity(Number(e.target.value))}/><span>{restrictionsOpacity}%</span></label></div><p>Couche DGAC / IGN, édition juin 2026. La couleur indique une restriction ou un plafond applicable selon la zone : elle ne constitue pas une autorisation de vol professionnel.</p>{restrictionsError&&<p className="uas-error">Le chargement de la couche a rencontré une erreur. Ne conclus pas à l'absence de restriction.</p>}<div className="uas-links"><a href="https://www.geoportail.gouv.fr/donnees/restrictions-uas-categorie-ouverte-et-aeromodelisme" target="_blank" rel="noopener noreferrer">Carte DGAC et légende officielle</a><a href="https://www.sia.aviation-civile.gouv.fr/produits-numeriques-en-libre-disposition/donnees-zones-geographiques-uas.html" target="_blank" rel="noopener noreferrer">Zones géographiques UAS — SIA</a></div></div>}
   {drawingMode&&<p className="hint map-drawing-hint">Mode dessin actif : clique pour placer chaque sommet ({points} point{points>1?'s':''}). Utilise « Retirer dernier point » pour corriger.</p>}
   <div ref={host} className="map-canvas"/>
