@@ -8,6 +8,7 @@ import {parseKml} from '../lib/importKml'
 type Props={affaireId:string,zones:ZoneJson[],onSaved:()=>void,canEdit:boolean,altitudeAgl?:number|null}
 export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props){
  const host=useRef<HTMLDivElement|null>(null)
+ const layerMenu=useRef<HTMLDetailsElement|null>(null)
  const map=useRef<L.Map|null>(null)
  const drawing=useRef<L.LatLng[]>([])
  const draft=useRef<L.Polyline|L.Polygon|null>(null)
@@ -43,6 +44,25 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
  const [query,setQuery]=useState('')
  const [searching,setSearching]=useState(false)
  const [places,setPlaces]=useState<{label:string,lat:number,lng:number}[]>([])
+ // Native <details> retains multi-layer selection, but closes as a true popover.
+ useEffect(()=>{
+  const closeOutside=(event:PointerEvent)=>{
+   const panel=layerMenu.current
+   if(panel?.open&&event.target instanceof Node&&!panel.contains(event.target))panel.open=false
+  }
+  const closeEscape=(event:KeyboardEvent)=>{
+   if(event.key==='Escape'&&layerMenu.current?.open){
+    layerMenu.current.open=false
+    layerMenu.current.querySelector('summary')?.focus()
+   }
+  }
+  document.addEventListener('pointerdown',closeOutside,true)
+  document.addEventListener('keydown',closeEscape)
+  return()=>{
+   document.removeEventListener('pointerdown',closeOutside,true)
+   document.removeEventListener('keydown',closeEscape)
+  }
+ },[])
  const active=useRef(false)
  useEffect(()=>{active.current=drawingMode;const m=map.current;if(!m)return;const el=m.getContainer();el.classList.toggle('emprises-drawing',drawingMode);if(drawingMode){m.dragging.disable();m.doubleClickZoom.disable()}else{m.dragging.enable();m.doubleClickZoom.enable();liveLine.current?.remove();liveLine.current=null}},[drawingMode])
  useEffect(()=>{
@@ -249,9 +269,9 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
   <div className="map-workbar">
    <div className="map-primary-actions">
     {canEdit&&<><label className="map-file-action"><Upload size={16}/> Importer KML<input type="file" accept=".kml,application/vnd.google-earth.kml+xml" disabled={busy} onChange={e=>{const file=e.target.files?.[0];if(file)void importKmlFile(file);e.target.value=""}}/></label><button type="button" className={drawingMode?'map-action-active':''} onClick={()=>setDrawingMode(!drawingMode)}><PenLine size={16}/>{drawingMode?'Terminer le dessin':'Dessiner une emprise'}</button></>}
-    <details className="map-layer-menu">
+    <details className="map-layer-menu" ref={layerMenu}>
      <summary><Layers3 size={17}/> Couches et fonds <ChevronDown size={15}/>{[showParcels,showRestrictions,showRte,showContingency,showGroundBuffer].filter(Boolean).length>0&&<span className="map-layer-count">{[showParcels,showRestrictions,showRte,showContingency,showGroundBuffer].filter(Boolean).length}</span>}</summary>
-     <div className="map-layer-panel"><h4>Fonds cartographiques</h4><label>Fond de carte<select value={base} onChange={e=>setBase(e.target.value as typeof base)}><option value="osm">Plan OpenStreetMap</option><option value="ortho">Orthophotographie IGN</option></select></label>
+     <div className="map-layer-panel"><h4>Fonds cartographiques</h4><label>Fond de carte<select value={base} onChange={e=>{setBase(e.target.value as typeof base);if(layerMenu.current)layerMenu.current.open=false}}><option value="osm">Plan OpenStreetMap</option><option value="ortho">Orthophotographie IGN</option></select></label>
       <h4>Surcouches opérationnelles</h4>
       <label className="map-layer-choice"><input type="checkbox" checked={showParcels} onChange={e=>setShowParcels(e.target.checked)}/> Cadastre</label>
       <label className="map-layer-choice"><input type="checkbox" checked={showRestrictions} onChange={e=>setShowRestrictions(e.target.checked)}/> Restrictions UAS (DGAC)</label>
