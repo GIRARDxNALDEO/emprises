@@ -137,7 +137,7 @@ export default function App(){
  useEffect(()=>{void loadAffaires()},[loadAffaires])
  useEffect(()=>{void loadZones();setCurrentMission('');setEstimate(null);setTab('map')},[loadZones])
  useEffect(()=>{setTemplate(missionBrand)},[selected?.id,missionBrand])
- useEffect(()=>{setZones([]);setReviewAircraftIds(selected?.selected_aircraft_id?[selected.selected_aircraft_id]:[]);setReviewAltitude(selected?.planned_altitude_m==null?'':String(selected.planned_altitude_m));setReviewFeasibility(selected?.feasibility??'a_verifier');setReviewNotes(selected?.feasibility_notes??'')},[selected?.id])
+ useEffect(()=>{setZones([]);setMultiAircraftReady(false);setAircraftSelectorOpen(false);setReviewAircraftIds(selected?.selected_aircraft_id?[selected.selected_aircraft_id]:[]);setReviewAltitude(selected?.planned_altitude_m==null?'':String(selected.planned_altitude_m));setReviewFeasibility(selected?.feasibility??'a_verifier');setReviewNotes(selected?.feasibility_notes??'')},[selected?.id])
  useEffect(()=>{if(!supabase||!org)return;supabase.from('pricing_rules').select('*').eq('organization_id',org).eq('active',true).maybeSingle().then(({data})=>{if(data)setPricing({gcp:String(data.gcp_per_ha),minimum:String(data.min_gcp_per_mission),lidar:String(data.lidar_eur_ha),photo:String(data.photogrammetrie_eur_ha),gcpprice:String(data.gcp_eur_unit),mob:String(data.amene_repli_eur),setup:String(data.setup_eur),processing:String(data.processing_eur_ha)})})},[org])
  useEffect(()=>{
   if(!supabase||!selected?.id)return
