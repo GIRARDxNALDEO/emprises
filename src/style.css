@@ -623,3 +623,30 @@ input::placeholder,textarea::placeholder{color:#648b9a}
 @media(max-width:780px){.sidebar{position:relative;height:auto}.top{align-items:flex-start}.top-actions{flex-shrink:0}.workspace-heading{align-items:flex-start;flex-direction:column}.workspace-create{align-self:flex-start}.affair-create-form,.pref-details-body .new-form,.pricing-admin-panel .new-form{grid-template-columns:1fr}.affair-card{gap:10px;padding:14px}.affair-card-icon{height:37px;width:37px}.affair-card-arrow{display:none}.affair-card .status{font-size:9px;max-width:105px}.mission-context{padding:20px}.request-card{flex-direction:column;align-items:stretch}.request-open{align-self:flex-start}}
 @media(max-width:560px){.affair-browser{padding:15px}.affair-card{flex-wrap:wrap}.affair-card-main{flex-basis:calc(100% - 55px)}.affair-card .status{margin-left:48px;max-width:none}.affair-filter-select{flex:1 1 100%}.affair-filter-select select{width:100%}.top{flex-direction:column}.top-actions{align-self:stretch}.top-actions select{width:100%;max-width:none}.mission-context-code{align-self:flex-start}.mission-tabs{padding:4px}.mission-tabs button{padding:10px 11px}.export-pref-details summary{padding:15px 13px}.pref-details-body{padding:14px}.users-row{gap:13px}}
 @media(prefers-reduced-motion:reduce){.app-toast,.affaires-workspace,.mission-workspace{animation:none}.affair-card{transition:none}}
+
+/* Brand and mission summary refinements */
+.brand{gap:12px;padding:4px 2px 24px;min-width:0}
+.brand .brand-app-icon{width:46px;height:46px;max-width:none;object-fit:contain;flex:0 0 46px;border-radius:12px;box-shadow:0 8px 24px #020e1873}
+.brand>div:last-child{min-width:0}
+.brand strong{display:block;font-size:17px;font-weight:840;letter-spacing:.065em;color:#edfffc}
+.brand small{display:block;margin-top:3px;color:#8ab9c5;font-size:10px;letter-spacing:.03em}
+.auth-box{background:linear-gradient(140deg,#113443,#0b2232);border:1px solid #5cc5bc37;box-shadow:0 30px 90px #04101990;position:relative;overflow:hidden}
+.auth-box::before{content:'';position:absolute;inset:-40% -50% 35% 20%;opacity:.27;pointer-events:none;background:repeating-radial-gradient(ellipse at 70% 40%,transparent 0px,transparent 11px,#59cbd52f 12px,#59cbd52f 13px,transparent 14px,transparent 24px);transform:rotate(-18deg)}
+.auth-box .auth-app-icon{display:block;width:76px;height:76px;max-width:76px;object-fit:contain;margin:0 auto 6px;position:relative;z-index:1}
+.auth-box h1{font-size:clamp(28px,5vw,36px);letter-spacing:.16em;text-align:center}
+.auth-box .eyebrow{text-align:center}
+.auth-box>p{color:#aac9d0;text-align:center;font-size:12px;line-height:1.55}
+.auth-box label{color:#c1d9e0;font-size:12px}
+.auth-box input{background:#071d2a;border-color:#446473;min-height:48px}
+.auth-box>button{min-height:46px}
+.mission-context-stats{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-top:1px solid #75c4c51d;margin-top:21px;padding-top:16px}
+.mission-context-stats>span{display:flex;align-items:center;gap:7px;padding:7px 10px;color:#a8cbd3;background:#0b2836a9;border:1px solid #5b9e9d39;border-radius:8px;font-size:11px;white-space:nowrap}
+.mission-context-stats svg{color:#6bd3c9}
+.mission-context-stats strong{color:#e8f8f6;font-weight:800}
+.context-status-dot{width:8px;height:8px;display:inline-block;border-radius:50%;background:#76a9b5}
+.context-status-dot.status-dot-progress{background:#5bddc7}
+.context-status-dot.status-dot-warning{background:#edb76b}
+.context-status-dot.status-dot-success{background:#78dfa9}
+.context-status-dot.status-dot-muted{background:#6f8998}
+@media(max-width:1000px){.sidebar{position:relative;height:auto;max-height:none;overflow:visible;padding:17px 20px}.sidebar nav{display:flex;align-items:center;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;scrollbar-color:#325564 transparent;gap:6px;padding:4px 0 9px;margin:9px 0 0}.sidebar .nav-section-label{display:none}.sidebar nav button{flex:0 0 auto;min-height:41px;padding:9px 12px;font-size:11px}.brand{border:0;padding:0 2px 10px}.brand .brand-app-icon{width:38px;height:38px;flex-basis:38px}.brand strong{font-size:14px}.sidebar-bottom{display:none}}
+@media(max-width:650px){.mission-context-stats{gap:7px}.mission-context-stats>span{font-size:10px}.auth-box{padding:27px 22px}.app-toast{right:12px;top:10px}}
