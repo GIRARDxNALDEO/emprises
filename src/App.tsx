@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useState} from 'react'
+import {useCallback,useEffect,useRef,useState} from 'react'
 import {Archive,ArrowRight,Calculator,Download,FileImage,FolderOpen,LayoutDashboard,LogOut,MapPinned,Plus,Settings2,Shield,Trash2,Search,SlidersHorizontal,MapPin,ChevronRight,Plane,RotateCcw} from 'lucide-react'
 import {supabase,isConfigured} from './lib/supabase'
 import {ZoneMap} from './components/ZoneMap'
@@ -18,6 +18,38 @@ type Organization={id:string,name:string}
 type Affaire={id:string,reference:string,title:string,commune:string,client:string,status:string,organization_id:string,selected_aircraft_id?:string|null,planned_altitude_m?:number|null,feasibility?:string,feasibility_notes?:string}
 type Aircraft={id:string,organization_id:string,registration:string,model:string}
 export default function App(){
+ const shellRef=useRef<HTMLDivElement|null>(null)
+ useEffect(()=>{
+  const shell=shellRef.current
+  if(!shell)return
+  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)')
+  let raf=0
+  const update=()=>{
+   raf=0
+   const maxScroll=Math.max(1,document.documentElement.scrollHeight-window.innerHeight)
+   const progress=Math.min(1,Math.max(0,window.scrollY/maxScroll))
+   const vh=Math.max(1,window.innerHeight)
+   const motion=Math.min(1.65,window.scrollY/vh)
+   const factor=reduced.matches?0:1
+   shell.style.setProperty('--ambient-rise',`${(-86*motion*factor).toFixed(1)}px`)
+   shell.style.setProperty('--ambient-drift',`${(46*motion*factor).toFixed(1)}px`)
+   shell.style.setProperty('--ambient-rotation',`${(9*progress*factor).toFixed(2)}deg`)
+   shell.style.setProperty('--ambient-scale',`${(1+0.12*progress*factor).toFixed(3)}`)
+   shell.style.setProperty('--ambient-progress',`${(progress*factor).toFixed(4)}`)
+  }
+  const schedule=()=>{if(!raf)raf=window.requestAnimationFrame(update)}
+  window.addEventListener('scroll',schedule,{passive:true})
+  window.addEventListener('resize',schedule,{passive:true})
+  reduced.addEventListener('change',schedule)
+  update()
+  return()=>{
+   window.removeEventListener('scroll',schedule)
+   window.removeEventListener('resize',schedule)
+   reduced.removeEventListener('change',schedule)
+   if(raf)window.cancelAnimationFrame(raf)
+  }
+ },[])
+
  const [user,setUser]=useState<User|null>(null)
  const [email,setEmail]=useState('')
  const [password,setPassword]=useState('')
@@ -226,7 +258,8 @@ export default function App(){
  if(!isConfigured)return <div className="auth-page"><div className="auth-box"><h1>EMPRISES</h1><p>Configuration Supabase absente.</p><code>Copie .env.example dans .env puis renseigne VITE_SUPABASE_URL et VITE_SUPABASE_PUBLISHABLE_KEY</code></div></div>
  if(settingPassword)return <div className="auth-page"><form onSubmit={setAccountPassword} className="auth-box"><img className="auth-app-icon" src={`${import.meta.env.BASE_URL}emprises-icon.svg`} alt="Icône EMPRISES"/><span className="eyebrow">RHOTOR SOLUTIONS</span><h1>EMPRISES</h1><p>Définir mon mot de passe</p><label>Nouveau mot de passe (12 caractères minimum)<input type="password" autoComplete="new-password" required minLength={12} value={newPassword} onChange={e=>setNewPassword(e.target.value)}/></label><label>Confirmer le mot de passe<input type="password" autoComplete="new-password" required minLength={12} value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)}/></label><button type="submit">Enregistrer le mot de passe <ArrowRight size={16}/></button>{message&&<p className="hint">{message}</p>}</form></div>
  if(!user)return <div className="auth-page"><form onSubmit={login} className="auth-box"><img className="auth-app-icon" src={`${import.meta.env.BASE_URL}emprises-icon.svg`} alt="Icône EMPRISES"/><span className="eyebrow">RHOTOR SOLUTIONS</span><h1>EMPRISES</h1><p>Connexion à votre espace missions drone</p><label>Email professionnel<input type="email" required value={email} onChange={e=>setEmail(e.target.value)}/></label><label>Mot de passe<input type="password" required value={password} onChange={e=>setPassword(e.target.value)}/></label><button>Se connecter <ArrowRight size={16}/></button><button type="button" className="ghost" onClick={resetPassword}>Mot de passe oublié ?</button>{message&&<p className="hint">{message}</p>}<p className="hint">Accès réservé aux utilisateurs invités.</p></form></div>
- return <div className={`app-shell ${naldeoTheme?'theme-naldeo':'theme-rhotor'}`}>
+ return <div ref={shellRef} className={`app-shell ${naldeoTheme?'theme-naldeo':'theme-rhotor'}`}>
+  <div className="ambient-field" aria-hidden="true"><div className="ambient-field-orbit ambient-field-orbit-a"/><div className="ambient-field-orbit ambient-field-orbit-b"/><div className="ambient-field-glow"/></div>
   <aside className="sidebar"><div className="brand"><img className="brand-app-icon" src={`${import.meta.env.BASE_URL}emprises-icon.svg`} alt="" aria-hidden="true"/><div><strong>EMPRISES</strong><small>{naldeoTheme?'Espace missions · NALDEO':'Espace missions · RHOTOR'}</small></div></div>
    <nav aria-label="Navigation principale"><div className="nav-section-label">ESPACE DE TRAVAIL</div><button className={view==='dashboard'?'nav-active':''} onClick={()=>{setSelected(null);setView('dashboard')}}><LayoutDashboard size={18}/> Tableau de bord</button><button className={view==='active'?'nav-active':''} onClick={()=>{setSelected(null);setView('active')}}><FolderOpen size={18}/> Mes affaires</button>{isAnyAdmin&&<><div className="nav-section-label">ADMINISTRATION</div><button className={view==='requests'?'nav-active':''} onClick={()=>{setSelected(null);setView('requests')}}><Shield size={18}/> Demandes en attente <span className="request-count">{requests.length}</span></button><button className={view==='fleet'?'nav-active':''} onClick={()=>{setSelected(null);setView('fleet')}}><MapPinned size={18}/> Parc aéronefs</button><button className={view==='users'?'nav-active':''} onClick={()=>{setSelected(null);setView('users')}}><Shield size={18}/> Utilisateurs</button></>}<div className="nav-section-label">DOSSIERS</div><button className={view==='archive'?'nav-active':''} onClick={()=>{setSelected(null);setView('archive')}}><Archive size={18}/> Archives</button>{isAnyAdmin&&<button className={view==='trash'?'nav-active':''} onClick={()=>{setSelected(null);setView('trash')}}><Trash2 size={18}/> Corbeille</button>}</nav>
    <div className="sidebar-bottom"><div className="sidebar-user"><span className="sidebar-avatar">{(user.email??'U').slice(0,1).toUpperCase()}</span><div><strong>Mon espace</strong><small>{user.email}</small></div></div><button onClick={()=>supabase?.auth.signOut()}><LogOut size={16}/> Déconnexion</button></div>
