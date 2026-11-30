@@ -4,8 +4,8 @@ import 'leaflet/dist/leaflet.css'
 import type {ZoneJson} from '../lib/exports'
 import {supabase} from '../lib/supabase'
 import {parseKml} from '../lib/importKml'
-type Props={affaireId:string,zones:ZoneJson[],onSaved:()=>void,canEdit:boolean}
-export function ZoneMap({affaireId,zones,onSaved,canEdit}:Props){
+type Props={affaireId:string,zones:ZoneJson[],onSaved:()=>void,canEdit:boolean,altitudeAgl?:number|null}
+export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props){
  const host=useRef<HTMLDivElement|null>(null)
  const map=useRef<L.Map|null>(null)
  const drawing=useRef<L.LatLng[]>([])
@@ -14,6 +14,8 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit}:Props){
  const liveLine=useRef<L.Polyline|null>(null)
  const searchMarker=useRef<L.CircleMarker|null>(null)
  const group=useRef<L.FeatureGroup|null>(null)
+ const editLayer=useRef<L.LayerGroup|null>(null)
+ const bufferLayer=useRef<L.LayerGroup|null>(null)
  const parcelLayer=useRef<L.TileLayer.WMS|null>(null)
  const restrictionLayer=useRef<L.TileLayer.WMS|null>(null)
  const baseLayer=useRef<L.TileLayer|null>(null)
@@ -28,6 +30,12 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit}:Props){
  const [message,setMessage]=useState('')
  const [base,setBase]=useState<'osm'|'ortho'>('osm')
  const [busy,setBusy]=useState(false)
+ const [editId,setEditId]=useState<string|null>(null)
+ const [editGeometry,setEditGeometry]=useState<{type:'Polygon'|'MultiPolygon',coordinates:number[][][]|number[][][][]}|null>(null)
+ const [editName,setEditName]=useState('')
+ const [editTech,setEditTech]=useState<'lidar'|'photogrammetrie'>('lidar')
+ const [showContingency,setShowContingency]=useState(false)
+ const [showGroundBuffer,setShowGroundBuffer]=useState(false)
  const [query,setQuery]=useState('')
  const [searching,setSearching]=useState(false)
  const [places,setPlaces]=useState<{label:string,lat:number,lng:number}[]>([])
@@ -39,6 +47,8 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit}:Props){
   baseLayer.current=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap contributors',maxZoom:19}).addTo(m)
   const layer=L.featureGroup().addTo(m);group.current=layer;map.current=m
   vertexLayer.current=L.layerGroup().addTo(m)
+  editLayer.current=L.layerGroup().addTo(m)
+  bufferLayer.current=L.layerGroup().addTo(m)
   m.on('click',(evt:L.LeafletMouseEvent)=>{
    if(!active.current)return
    drawing.current.push(evt.latlng);setPoints(drawing.current.length)
@@ -53,7 +63,7 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit}:Props){
    if(!liveLine.current)liveLine.current=L.polyline([last,evt.latlng],{color:'#45e7de',weight:2,dashArray:'4 6',interactive:false}).addTo(m)
    else liveLine.current.setLatLngs([last,evt.latlng])
   })
-  return()=>{m.remove();map.current=null;group.current=null;draft.current=null;vertexLayer.current=null;liveLine.current=null;searchMarker.current=null;restrictionLayer.current=null}
+  return()=>{m.remove();map.current=null;group.current=null;draft.current=null;vertexLayer.current=null;editLayer.current=null;bufferLayer.current=null;liveLine.current=null;searchMarker.current=null;restrictionLayer.current=null}
  },[])
  useEffect(()=>{
   if(!map.current)return
@@ -106,6 +116,80 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit}:Props){
    if(bounds?.isValid())map.current.fitBounds(bounds.pad(.2))
   }
  },[zones])
+ // Draggable vertices: editing works on previously imported and hand-drawn polygons.
+ function startEdit(z:ZoneJson){
+  if(!canEdit||!['Polygon','MultiPolygon'].includes(z.geometry.type))return
+  reset();setEditId(z.id);setEditName(z.name);setEditTech(z.type==='photogrammetrie'?'photogrammetrie':'lidar')
+  setEditGeometry(JSON.parse(JSON.stringify(z.geometry)) as {type:'Polygon'|'MultiPolygon',coordinates:number[][][]|number[][][][]})
+  setMessage('Déplace les points turquoise, puis enregistre les modifications.')
+ }
+ function cancelEdit(){setEditId(null);setEditGeometry(null);editLayer.current?.clearLayers()}
+ useEffect(()=>{
+  const m=map.current,layer=editLayer.current
+  if(!m||!layer)return
+  layer.clearLayers()
+  if(!editGeometry)return
+  const polys=editGeometry.type==='Polygon'?[editGeometry.coordinates as number[][][]]:editGeometry.coordinates as number[][][][]
+  const drawPolys=()=>L.polygon(polys.map(poly=>poly.map(ring=>ring.map(pt=>L.latLng(pt[1],pt[0])))),{color:'#15e0c3',weight:3,fillOpacity:.08}).addTo(layer)
+  const polyShape=drawPolys()
+  for(let pi=0;pi<polys.length;pi++)for(let ri=0;ri<polys[pi].length;ri++){
+   const ring=polys[pi][ri]
+   for(let vi=0;vi<ring.length-1;vi++){
+    const pt=ring[vi]
+    const marker=L.marker([pt[1],pt[0]],{draggable:true,autoPan:true,
+     icon:L.divIcon({className:'emprises-vertex',html:'<span></span>',iconSize:[18,18],iconAnchor:[9,9]})}).addTo(layer)
+    marker.on('drag',(evt:L.LeafletEvent)=>{
+     const pos=(evt.target as L.Marker).getLatLng()
+     const temp=polys.map(poly=>poly.map(rr=>rr.map(v=>[...v])))
+     temp[pi][ri][vi]=[pos.lng,pos.lat]
+     if(vi===0)temp[pi][ri][ring.length-1]=[pos.lng,pos.lat]
+     polyShape.setLatLngs(temp.map(poly=>poly.map(rr=>rr.map(x=>L.latLng(x[1],x[0])))))
+    })
+    marker.on('dragend',(evt:L.LeafletEvent)=>{
+     const pos=(evt.target as L.Marker).getLatLng()
+     const update=polys.map(poly=>poly.map(rr=>rr.map(v=>[...v])))
+     update[pi][ri][vi]=[pos.lng,pos.lat]
+     if(vi===0)update[pi][ri][ring.length-1]=[pos.lng,pos.lat]
+     setEditGeometry(editGeometry.type==='Polygon'?{type:'Polygon',coordinates:update[0]}:{type:'MultiPolygon',coordinates:update})
+    })
+   }
+  }
+  return()=>{layer.clearLayers()}
+ },[editGeometry])
+ async function saveEdit(){
+  if(!supabase||!editId||!editGeometry||!editName.trim())return
+  setBusy(true)
+  try{
+   const {error}=await supabase.rpc('save_zone',{p_affaire:affaireId,p_zone:editId,p_name:editName.trim(),p_survey_type:editTech,p_geojson:editGeometry})
+   if(error)throw error
+   cancelEdit();setMessage('Emprise modifiée et enregistrée sur le serveur.');onSaved()
+  }catch(e){setMessage(e instanceof Error?e.message:'Modification impossible : vérifie la géométrie.')}
+  finally{setBusy(false)}
+ }
+ // Visual risk overlays only. Never included in the exported flight KML.
+ useEffect(()=>{
+  const m=map.current,layer=bufferLayer.current
+  if(!m||!layer)return
+  const draw=()=>{
+   layer.clearLayers()
+   if(!showContingency&&!showGroundBuffer)return
+   const center=m.getCenter(),metresPerPx=40075016.686*Math.cos(center.lat*Math.PI/180)/(256*2**m.getZoom())
+   if(!Number.isFinite(metresPerPx)||metresPerPx<=0)return
+   for(const z of zones){
+    const geometry={type:'Feature',properties:{},geometry:z.geometry} as GeoJSON.Feature
+    // SVG stroke centred on actual boundary: half of its total width is outside.
+    if(showGroundBuffer&&altitudeAgl!=null&&altitudeAgl>0){
+     L.geoJSON(geometry,{style:{color:'#db7b52',weight:Math.min(900,2*altitudeAgl/metresPerPx),opacity:.25,fill:false,interactive:false}}).addTo(layer)
+    }
+    if(showContingency){
+     L.geoJSON(geometry,{style:{color:'#f5c66f',weight:Math.min(900,20/metresPerPx),opacity:.67,fill:false,interactive:false}}).addTo(layer)
+    }
+   }
+  }
+  draw()
+  m.on('zoomend moveend',draw)
+  return()=>{m.off('zoomend moveend',draw);layer.clearLayers()}
+ },[zones,showContingency,showGroundBuffer,altitudeAgl])
  async function importKmlFile(file:File){
   if(!supabase||!canEdit)return
   setBusy(true)
@@ -138,7 +222,7 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit}:Props){
   <div className="panel-head"><h3>Carte et emprises</h3><span className="hint">Dessin simplifié de polygones · EPSG:4326</span></div>
   <form className="map-search" onSubmit={searchPlace}><input aria-label="Rechercher une adresse ou une commune" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Rechercher une adresse, commune, lieu-dit…"/><button type="submit" disabled={searching}>{searching?'Recherche…':'Rechercher'}</button></form>
   {places.length>0&&<div className="map-search-results" role="listbox" aria-label="Résultats de recherche">{places.map((p,i)=><button type="button" key={`${p.lng}-${p.lat}-${i}`} className="ghost" onClick={()=>goToPlace(p)}>{p.label}</button>)}</div>}
-  <div className="map-toolbar"><select aria-label="Fond cartographique" value={base} onChange={e=>setBase(e.target.value as typeof base)}><option value="osm">Plan OpenStreetMap</option><option value="ortho">Orthophoto IGN</option></select><label className="parcel-toggle"><input type="checkbox" checked={showParcels} onChange={e=>setShowParcels(e.target.checked)}/> Contours cadastraux</label><label className="parcel-toggle"><input type="checkbox" checked={showRestrictions} onChange={e=>setShowRestrictions(e.target.checked)}/> Restrictions UAS (DGAC)</label>
+  <div className="map-toolbar"><label className="parcel-toggle"><input type="checkbox" checked={showContingency} onChange={e=>setShowContingency(e.target.checked)}/> Afficher contingence STS-01 (+10 m)</label><label className="parcel-toggle"><input type="checkbox" checked={showGroundBuffer} onChange={e=>setShowGroundBuffer(e.target.checked)} disabled={!altitudeAgl||altitudeAgl<=0}/> Tampon sol indicatif 1:1 {altitudeAgl?('('+altitudeAgl+' m)'):'(hauteur non définie)'}</label><select aria-label="Fond cartographique" value={base} onChange={e=>setBase(e.target.value as typeof base)}><option value="osm">Plan OpenStreetMap</option><option value="ortho">Orthophoto IGN</option></select><label className="parcel-toggle"><input type="checkbox" checked={showParcels} onChange={e=>setShowParcels(e.target.checked)}/> Contours cadastraux</label><label className="parcel-toggle"><input type="checkbox" checked={showRestrictions} onChange={e=>setShowRestrictions(e.target.checked)}/> Restrictions UAS (DGAC)</label>
     {canEdit&&<><input aria-label="Nom de zone" value={name} onChange={e=>setName(e.target.value)} placeholder="Nom de zone"/>
     <select aria-label="Type de levé" value={tech} onChange={e=>setTech(e.target.value as typeof tech)}><option value="lidar">LiDAR</option><option value="photogrammetrie">Photogrammétrie</option></select>
     <label className="file-import">Importer KML<input type="file" accept=".kml,application/vnd.google-earth.kml+xml" disabled={busy} onChange={e=>{const file=e.target.files?.[0];if(file)void importKmlFile(file);e.target.value=""}}/></label>
@@ -146,10 +230,13 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit}:Props){
     <button className="ghost" disabled={!points} onClick={undoPoint}>Retirer dernier point</button>
     <button disabled={points<3} onClick={save}>Enregistrer ({points} points)</button><button className="ghost" onClick={reset}>Annuler</button></>}
   </div>
+  {canEdit&&zones.length>0&&<div className="zone-edit-list"><strong>Modifier les emprises enregistrées</strong><div>{zones.map(z=><button type="button" className="ghost" key={z.id} onClick={()=>startEdit(z)} disabled={busy}>{z.name} · Modifier la forme</button>)}</div></div>}
+  {editId&&editGeometry&&<div className="zone-edit-panel"><strong>Édition des sommets</strong><label>Nom<input value={editName} onChange={e=>setEditName(e.target.value)}/></label><label>Technique<select value={editTech} onChange={e=>setEditTech(e.target.value as typeof editTech)}><option value="lidar">LiDAR</option><option value="photogrammetrie">Photogrammétrie</option></select></label><button disabled={busy} onClick={()=>void saveEdit()}>Enregistrer la forme modifiée</button><button type="button" className="ghost" onClick={cancelEdit}>Annuler</button></div>}
+  {(showContingency||showGroundBuffer)&&<p className="hint">Bandes de visualisation indicatives : +10 m en STS-01, tampon sol 1:1 facultatif selon le régime. Ce ne sont pas des calculs de périmètres réglementaires validés. Jamais inclus dans le KML de vol.</p>}
   {showRestrictions&&<div className="uas-panel"><div className="uas-panel-top"><strong>Restrictions UAS — catégorie Ouverte</strong><label>Opacité <input type="range" min="20" max="100" step="10" value={restrictionsOpacity} onChange={e=>setRestrictionsOpacity(Number(e.target.value))}/><span>{restrictionsOpacity}%</span></label></div><p>Couche DGAC / IGN, édition juin 2026. La couleur indique une restriction ou un plafond applicable selon la zone : elle ne constitue pas une autorisation de vol professionnel.</p>{restrictionsError&&<p className="uas-error">Le chargement de la couche a rencontré une erreur. Ne conclus pas à l'absence de restriction.</p>}<div className="uas-links"><a href="https://www.geoportail.gouv.fr/donnees/restrictions-uas-categorie-ouverte-et-aeromodelisme" target="_blank" rel="noopener noreferrer">Carte DGAC et légende officielle</a><a href="https://www.sia.aviation-civile.gouv.fr/produits-numeriques-en-libre-disposition/donnees-zones-geographiques-uas.html" target="_blank" rel="noopener noreferrer">Zones géographiques UAS — SIA</a></div></div>}
   {drawingMode&&<p className="hint map-drawing-hint">Mode dessin actif : clique pour placer chaque sommet ({points} point{points>1?'s':''}). Utilise « Retirer dernier point » pour corriger.</p>}
   <div ref={host} className="map-canvas"/>
   {message&&<p className="hint">{message}</p>}
-  <p className="hint">Clique sur « Dessiner une zone », place au moins trois sommets visibles et enregistre la zone. L'édition des sommets n'est pas encore disponible. L'import KML accepte les polygones et multipolygones, sans les trajectoires. Le parcellaire est une représentation cartographique, pas un bornage légal.</p>
+  <p className="hint">Clique sur « Dessiner une zone », place au moins trois sommets visibles et enregistre la zone. Pour modifier un KML importé, utilise « Modifier la forme », déplace ses sommets puis enregistre. L'import KML accepte les polygones et multipolygones, sans les trajectoires. Le parcellaire est une représentation cartographique, pas un bornage légal.</p>
  </section>
 }
