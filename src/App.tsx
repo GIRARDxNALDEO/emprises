@@ -22,6 +22,8 @@ export default function App(){
  const [confirmPassword,setConfirmPassword]=useState('')
  const [settingPassword,setSettingPassword]=useState(()=>/type=(invite|recovery)/.test(window.location.hash+window.location.search))
  const [message,setMessage]=useState('')
+ // Clear only transient success notices. Errors remain available for diagnosis.
+ useEffect(()=>{if(!message||/erreur|error|impossible|non autoris|permission|refus|échec/i.test(message))return;const timer=window.setTimeout(()=>setMessage(''),5500);return()=>window.clearTimeout(timer)},[message])
  const [orgs,setOrgs]=useState<Organization[]>([])
  const [org,setOrg]=useState('')
  const [isAdmin,setIsAdmin]=useState(false)
