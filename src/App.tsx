@@ -35,6 +35,11 @@ export default function App(){
    const factor=reduced.matches?0:1
    shell.style.setProperty('--ambient-rise',`${(-86*motion*factor).toFixed(1)}px`)
    shell.style.setProperty('--ambient-drift',`${(46*motion*factor).toFixed(1)}px`)
+   shell.style.setProperty('--ambient-drift-reverse',`${(-30*motion*factor).toFixed(1)}px`)
+   shell.style.setProperty('--ambient-rise-soft',`${(47*motion*factor).toFixed(1)}px`)
+   shell.style.setProperty('--ambient-rise-glow',`${(-56*motion*factor).toFixed(1)}px`)
+   shell.style.setProperty('--ambient-spin-reverse',`${(-9*progress*factor).toFixed(2)}deg`)
+   shell.style.setProperty('--ambient-glow-opacity',`${(.2+.2*progress*factor).toFixed(3)}`)
    shell.style.setProperty('--ambient-rotation',`${(9*progress*factor).toFixed(2)}deg`)
    shell.style.setProperty('--ambient-scale',`${(1+0.12*progress*factor).toFixed(3)}`)
    shell.style.setProperty('--ambient-progress',`${(progress*factor).toFixed(4)}`)
