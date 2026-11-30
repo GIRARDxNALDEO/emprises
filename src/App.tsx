@@ -66,6 +66,8 @@ export default function App(){
  const [currentMission,setCurrentMission]=useState<string>('')
  const [pricing,setPricing]=useState({gcp:'4',minimum:'4',lidar:'0',photo:'0',gcpprice:'0',mob:'0',setup:'0',processing:'0'})
  const [kmRate,setKmRate]=useState('0.55')
+ const [pricingFeedback,setPricingFeedback]=useState('')
+ const [pricingBusy,setPricingBusy]=useState(false)
  const [tab,setTab]=useState<'map'|'pricing'|'admin'|'illiwap'>('map')
  const accountIsNaldeo=(user?.email??'').toLowerCase().endsWith('@naldeo.com')
  const chosenOrgNaldeo=orgs.some(o=>o.id===org&&o.name.toUpperCase().includes('NALDEO'))
@@ -136,10 +138,15 @@ export default function App(){
  useEffect(()=>{if(!supabase||!org)return;setKmRate('0.55');supabase.from('app_settings').select('setting_value').eq('organization_id',org).eq('setting_key','km_rate_eur').maybeSingle().then(({data})=>{if(data&&Number.isFinite(Number(data.setting_value)))setKmRate(String(data.setting_value))})},[org])
  async function saveKmRate(){if(!supabase||!org||!isAdmin)return;const rate=Number(kmRate);if(!Number.isFinite(rate)||rate<0||rate>10){setMessage('Tarif kilométrique invalide.');return}const {error}=await supabase.rpc('admin_set_km_rate',{p_org:org,p_rate:rate});setMessage(error?.message??'Tarif kilométrique enregistré pour cette organisation. Actualise le devis pour le reprendre.')}
  async function savePrices(){
-  if(!supabase||!org||!isAdmin)return
-  const p=pricing
-  const {error}=await supabase.rpc('admin_publish_pricing',{p_org:org,p_gcp_per_ha:Number(p.gcp),p_min_gcp:Number(p.minimum),p_lidar:Number(p.lidar),p_photo:Number(p.photo),p_gcp_unit:Number(p.gcpprice),p_mobilisation:Number(p.mob),p_setup:Number(p.setup),p_processing:Number(p.processing)})
-  setMessage(error?.message??'Nouvelle version du barème publiée')
+  if(!supabase||!org||!isAdmin||pricingBusy)return
+  setPricingBusy(true);setPricingFeedback('')
+  try{
+   const p=pricing
+   const {error}=await supabase.rpc('admin_publish_pricing',{p_org:org,p_gcp_per_ha:Number(p.gcp),p_min_gcp:Number(p.minimum),p_lidar:Number(p.lidar),p_photo:Number(p.photo),p_gcp_unit:Number(p.gcpprice),p_mobilisation:Number(p.mob),p_setup:Number(p.setup),p_processing:Number(p.processing)})
+   if(error)throw error
+   setPricingFeedback('✓ Barème publié et enregistré dans Supabase le '+new Date().toLocaleString('fr-FR')+'. Les nouveaux chiffrages utiliseront cette version.')
+  }catch(e){setPricingFeedback('Échec de publication : '+(e instanceof Error?e.message:'Erreur inconnue'))}
+  finally{setPricingBusy(false)}
  }
  async function calculateEstimate(){
   if(!supabase||!selected)return
@@ -213,7 +220,7 @@ export default function App(){
     {tab==='pricing'&&<section className="panel"><h3>Estimation automatique</h3><p>Les prix et la densité GCP sont imposés par l'administrateur. L'estimation est calculée et figée côté Supabase.</p><p>Surface géographique des zones : <strong>{(zones.reduce((s,z)=>s+z.surface_m2,0)/10000).toLocaleString('fr-FR',{maximumFractionDigits:3})} ha</strong> (somme indicative ; le moteur évite le double comptage des chevauchements d'un même mode d'acquisition).</p><button disabled={!zones.length||selected.status==='archivee'||selected.status==='supprimee'} onClick={calculateEstimate}>Créer le chiffrage</button>{estimate&&<div className="estimate-result"><strong>{Number(estimate.total_ht).toLocaleString('fr-FR',{style:'currency',currency:'EUR'})} HT</strong><p>{estimate.surface_ha} ha · {estimate.gcp_count} points GCP · calcul enregistré</p></div>}</section>}
     {tab==='pricing'&&!selectedIsAdmin&&<SimpleEstimate affaire={selected} zones={zones} company={missionBrand==='NALDEO'?'NALDEO':'RHOTOR'} estimateRevision={estimateRevision}/>}
     {tab==='pricing'&&selectedIsAdmin&&<QuoteBuilder key={selected.id} affaire={selected} zones={zones} company={orgs.find(o=>o.id===selected.organization_id)?.name.toUpperCase().includes('NALDEO')?'NALDEO':'RHOTOR'} estimateRevision={estimateRevision} companyOrgIds={{RHOTOR:orgs.find(o=>o.name.toUpperCase().includes('RHOTOR'))?.id??'',NALDEO:orgs.find(o=>o.name.toUpperCase().includes('NALDEO'))?.id??''}}/>}
-    {tab==='admin'&&selectedIsAdmin&&<section className="panel"><h3>Barème administrateur</h3><p>Chaque publication crée une nouvelle version. Les anciens chiffrages restent inchangés.</p><div className="new-form">{([{key:'gcp',label:'GCP par hectare'},{key:'minimum',label:'Minimum GCP par mission'},{key:'lidar',label:'LiDAR €/ha'},{key:'photo',label:'Photogrammétrie €/ha'},{key:'gcpprice',label:'Prix / GCP (€)'},{key:'mob',label:'Amené / repli (€)'},{key:'setup',label:'Mise en place (€)'},{key:'processing',label:'Traitement €/ha'}] as const).map(item=><label key={item.key}>{item.label}<input type="number" min="0" step={item.key==='minimum'?'1':'0.01'} value={pricing[item.key]} onChange={e=>setPricing(p=>({...p,[item.key]:e.target.value}))}/></label>)}</div><button onClick={savePrices}>Publier un nouveau barème</button><div className="quote-km-admin"><label>Tarif kilométrique commercial (€ / km)<input type="number" min="0" max="10" step="0.01" value={kmRate} onChange={e=>setKmRate(e.target.value)}/></label><button onClick={()=>void saveKmRate()}>Enregistrer le tarif kilométrique</button><p className="hint">Tarif propre à l'organisation sélectionnée, par défaut 0,55 €/km. Le devis calcule distance aller × 2 × nombre d'allers-retours × tarif. Ce tarif est distinct du barème fiscal.</p></div></section>}
+    {tab==='admin'&&selectedIsAdmin&&<section className="panel"><h3>Barème administrateur</h3><p>Chaque publication crée une nouvelle version. Les anciens chiffrages restent inchangés.</p><div className="new-form">{([{key:'gcp',label:'GCP par hectare'},{key:'minimum',label:'Minimum GCP par mission'},{key:'lidar',label:'LiDAR €/ha'},{key:'photo',label:'Photogrammétrie €/ha'},{key:'gcpprice',label:'Prix / GCP (€)'},{key:'mob',label:'Amené / repli (€)'},{key:'setup',label:'Mise en place (€)'},{key:'processing',label:'Traitement €/ha'}] as const).map(item=><label key={item.key}>{item.label}<input type="number" min="0" step={item.key==='minimum'?'1':'0.01'} value={pricing[item.key]} onChange={e=>{setPricing(p=>({...p,[item.key]:e.target.value}));setPricingFeedback('')}}/></label>)}</div><button disabled={pricingBusy} onClick={()=>void savePrices()}>{pricingBusy?'Publication en cours…':'Publier un nouveau barème'}</button>{pricingFeedback&&<p className={pricingFeedback.startsWith('✓')?'pricing-feedback-success':'quote-alert'} role="status">{pricingFeedback}</p>}<div className="quote-km-admin"><label>Tarif kilométrique commercial (€ / km)<input type="number" min="0" max="10" step="0.01" value={kmRate} onChange={e=>setKmRate(e.target.value)}/></label><button onClick={()=>void saveKmRate()}>Enregistrer le tarif kilométrique</button><p className="hint">Tarif propre à l'organisation sélectionnée, par défaut 0,55 €/km. Le devis calcule distance aller × 2 × nombre d'allers-retours × tarif. Ce tarif est distinct du barème fiscal.</p></div></section>}
     </div>}
   </main>
  </div>
