@@ -19,6 +19,8 @@ type Affaire={id:string,reference:string,title:string,commune:string,client:stri
 type Aircraft={id:string,organization_id:string,registration:string,model:string}
 export default function App(){
  const shellRef=useRef<HTMLDivElement|null>(null)
+
+ const [user,setUser]=useState<User|null>(null)
  useEffect(()=>{
   const shell=shellRef.current
   if(!shell)return
@@ -48,9 +50,7 @@ export default function App(){
    reduced.removeEventListener('change',schedule)
    if(raf)window.cancelAnimationFrame(raf)
   }
- },[])
-
- const [user,setUser]=useState<User|null>(null)
+ },[user])
  const [email,setEmail]=useState('')
  const [password,setPassword]=useState('')
  const [newPassword,setNewPassword]=useState('')
