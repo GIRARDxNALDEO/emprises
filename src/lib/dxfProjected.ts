@@ -17,15 +17,48 @@ export function project(lon:number,lat:number,crs:Crs):[number,number]{
  const rho=6378137*c*t(lat*rad)**n, rho0=6378137*c*t(p.lat0*rad)**n
  return [p.x0+rho*Math.sin(n*(lon-p.lon0)*rad),p.y0+rho0-rho*Math.cos(n*(lon-p.lon0)*rad)]
 }
+/** AutoCAD Map 3D compatible: explicit layers, projected metre coordinates, drawing extents.
+ * Assign EPSG:2154 or EPSG:3945 to the drawing using MAPCSASSIGN after opening.
+ */
 export function exportProjectedDxf(zones:ZoneJson[],crs:Crs){
- const lines:string[]=['0','SECTION','2','HEADER','9','$ACADVER','1','AC1015','9','$INSUNITS','70','6','0','ENDSEC','0','SECTION','2','ENTITIES']
+ const polylines:{layer:string,vertices:[number,number][]}[]=[]
+ const layers:string[]=[]
  for(const [i,z] of zones.entries()){
-  const layer='ZONE_'+String(i+1).padStart(3,'0')+'_'+z.name.normalize('NFKD').replace(/[^a-zA-Z0-9_-]/g,'_').slice(0,25)
+  const layer='ZONE_'+String(i+1).padStart(3,'0')+'_'+z.name.normalize('NFKD').replace(/[^a-zA-Z0-9_-]/g,'_').slice(0,22)
+  layers.push(layer)
   const polygons=(z.geometry.type==='Polygon'?[z.geometry.coordinates]:z.geometry.type==='MultiPolygon'?z.geometry.coordinates:[]) as number[][][][]
-  for(const poly of polygons)for(const ring of poly){const vertices=ring.length>1&&ring[0][0]===ring[ring.length-1][0]&&ring[0][1]===ring[ring.length-1][1]?ring.slice(0,-1):ring
-   lines.push('0','LWPOLYLINE','8',layer,'90',String(vertices.length),'70','1');for(const p of vertices){const [x,y]=project(p[0],p[1],crs);lines.push('10',x.toFixed(3),'20',y.toFixed(3))}
+  for(const poly of polygons)for(const ring of poly){
+   const unclosed=ring.length>1&&ring[0][0]===ring[ring.length-1][0]&&ring[0][1]===ring[ring.length-1][1]?ring.slice(0,-1):ring
+   if(unclosed.length<3)continue
+   const vertices=unclosed.map(p=>project(p[0],p[1],crs))
+   if(vertices.every(p=>Number.isFinite(p[0])&&Number.isFinite(p[1])))polylines.push({layer,vertices})
   }
  }
+ if(!polylines.length)throw Error('Aucun polygone valide à exporter dans le DXF.')
+ const all=polylines.flatMap(x=>x.vertices)
+ const minX=Math.min(...all.map(x=>x[0])),maxX=Math.max(...all.map(x=>x[0]))
+ const minY=Math.min(...all.map(x=>x[1])),maxY=Math.max(...all.map(x=>x[1]))
+ const lines:string[]=[
+  '0','SECTION','2','HEADER','9','$ACADVER','1','AC1015',
+  '9','$INSUNITS','70','6','9','$MEASUREMENT','70','1',
+  '9','$EXTMIN','10',minX.toFixed(3),'20',minY.toFixed(3),'30','0.0',
+  '9','$EXTMAX','10',maxX.toFixed(3),'20',maxY.toFixed(3),'30','0.0',
+  '9','$LIMMIN','10',minX.toFixed(3),'20',minY.toFixed(3),
+  '9','$LIMMAX','10',maxX.toFixed(3),'20',maxY.toFixed(3),
+  '0','ENDSEC',
+  '0','SECTION','2','TABLES',
+  '0','TABLE','2','LTYPE','70','1',
+  '0','LTYPE','2','CONTINUOUS','70','0','3','Solid line','72','65','73','0','40','0.0','0','ENDTAB',
+  '0','TABLE','2','LAYER','70',String(layers.length+1),
+  '0','LAYER','2','0','70','0','62','7','6','CONTINUOUS'
+ ]
+ for(const [i,layer] of layers.entries())lines.push('0','LAYER','2',layer,'70','0','62',String(1+i%6),'6','CONTINUOUS')
+ lines.push('0','ENDTAB','0','ENDSEC','0','SECTION','2','ENTITIES')
+ for(const entry of polylines){
+  lines.push('0','LWPOLYLINE','100','AcDbEntity','8',entry.layer,
+   '100','AcDbPolyline','90',String(entry.vertices.length),'70','1','38','0')
+  for(const [x,y] of entry.vertices)lines.push('10',x.toFixed(3),'20',y.toFixed(3))
+ }
  lines.push('0','ENDSEC','0','EOF')
- downloadText(`emprises_${crs.replace(':','_')}.dxf`,lines.join('\n')+'\n','application/dxf')
+ downloadText(`emprises_${crs.replace(':','_')}.dxf`,lines.join('\\n')+'\\n','application/dxf')
 }
