@@ -45,7 +45,6 @@ export default function App(){
  const [aircraftModel,setAircraftModel]=useState('')
  const [aircraftRegistration,setAircraftRegistration]=useState('')
  const [fleetBusy,setFleetBusy]=useState(false)
- const [reviewAircraft,setReviewAircraft]=useState('')
  const [reviewAircraftIds,setReviewAircraftIds]=useState<string[]>([])
  const [multiAircraftReady,setMultiAircraftReady]=useState(false)
  const [aircraftSelectorOpen,setAircraftSelectorOpen]=useState(false)
@@ -112,7 +111,7 @@ export default function App(){
   if(altitude!==null&&(!Number.isFinite(altitude)||altitude<=0||altitude>1000)){setMessage('Altitude invalide : saisis une valeur entre 0 et 1 000 m.');return}
   if(approve&&(!reviewAircraftIds.length||!altitude||reviewFeasibility!=='faisable')){setMessage('Pour valider : sélectionne un aéronef, précise une altitude et indique « Faisable ».');return}
   setApprovalBusy(true)
-  const {error}=await supabase.rpc('admin_review_affaire',{p_affaire:selected.id,p_aircraft:reviewAircraft||null,p_altitude_m:altitude,p_feasibility:reviewFeasibility,p_notes:reviewNotes,p_approve:approve})
+  const {error}=await supabase.rpc('admin_review_affaire',{p_affaire:selected.id,p_aircraft:reviewAircraftIds[0]||null,p_altitude_m:altitude,p_feasibility:reviewFeasibility,p_notes:reviewNotes,p_approve:approve})
   if(error){setApprovalBusy(false);setMessage(error.message);return}
   if(multiAircraftReady){
    const {error:multiError}=await supabase.rpc('admin_set_mission_aircraft',{p_affaire:selected.id,p_aircraft_ids:reviewAircraftIds})
@@ -139,7 +138,7 @@ export default function App(){
  useEffect(()=>{void loadAffaires()},[loadAffaires])
  useEffect(()=>{void loadZones();setCurrentMission('');setEstimate(null);setTab('map')},[loadZones])
  useEffect(()=>{setTemplate(missionBrand)},[selected?.id,missionBrand])
- useEffect(()=>{setZones([]);setReviewAircraft(selected?.selected_aircraft_id??'');setReviewAircraftIds(selected?.selected_aircraft_id?[selected.selected_aircraft_id]:[]);setReviewAltitude(selected?.planned_altitude_m==null?'':String(selected.planned_altitude_m));setReviewFeasibility(selected?.feasibility??'a_verifier');setReviewNotes(selected?.feasibility_notes??'')},[selected?.id])
+ useEffect(()=>{setZones([]);setReviewAircraftIds(selected?.selected_aircraft_id?[selected.selected_aircraft_id]:[]);setReviewAltitude(selected?.planned_altitude_m==null?'':String(selected.planned_altitude_m));setReviewFeasibility(selected?.feasibility??'a_verifier');setReviewNotes(selected?.feasibility_notes??'')},[selected?.id])
  useEffect(()=>{if(!supabase||!org)return;supabase.from('pricing_rules').select('*').eq('organization_id',org).eq('active',true).maybeSingle().then(({data})=>{if(data)setPricing({gcp:String(data.gcp_per_ha),minimum:String(data.min_gcp_per_mission),lidar:String(data.lidar_eur_ha),photo:String(data.photogrammetrie_eur_ha),gcpprice:String(data.gcp_eur_unit),mob:String(data.amene_repli_eur),setup:String(data.setup_eur),processing:String(data.processing_eur_ha)})})},[org])
  useEffect(()=>{
   if(!supabase||!selected?.id)return
@@ -150,7 +149,7 @@ export default function App(){
     setMultiAircraftReady(!error)
     if(!error&&Array.isArray(data?.selected_aircraft_ids)&&data.selected_aircraft_ids.length){
       setReviewAircraftIds(data.selected_aircraft_ids as string[])
-      setReviewAircraft(data.selected_aircraft_ids[0])
+      
     }
   })
   return()=>{active=false}
@@ -158,7 +157,6 @@ export default function App(){
  function toggleReviewAircraft(id:string){
   setReviewAircraftIds(current=>{
    const next=current.includes(id)?current.filter(x=>x!==id):[...current,id]
-   setReviewAircraft(next[0]??'')
    return next
   })
  }
