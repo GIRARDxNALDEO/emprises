@@ -26,7 +26,7 @@ begin
   raise exception 'Impossible de modifier les aeronefs de cette affaire';
  end if;
  if cardinality(v_ids)>15 then raise exception 'Selection limitee a 15 aeronefs'; end if;
- if cardinality(v_ids)<>(select count(distinct x) from unnest(v_ids) x) then
+ if cardinality(v_ids)<>(select count(distinct value) from unnest(v_ids) as t(value)) then
   raise exception 'Aeronef selectionne en double';
  end if;
  foreach v_id in array v_ids loop
