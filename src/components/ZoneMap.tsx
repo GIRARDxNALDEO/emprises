@@ -97,7 +97,12 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
    version:'1.3.0',
    opacity:restrictionsOpacity/100,
    attribution:'Restrictions UAS catégorie Ouverte © DGAC / IGN',
-   maxZoom:19
+   maxZoom:19,
+   maxNativeZoom:15,
+   tileSize:512,
+   updateWhenIdle:true,
+   updateWhenZooming:false,
+   keepBuffer:1
   })
   overlay.on('tileerror',()=>setRestrictionsError(true))
   overlay.addTo(m)
