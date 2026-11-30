@@ -109,6 +109,7 @@ export default function App(){
  async function saveTechnicalReview(approve:boolean){if(!supabase||!selected||!selectedIsAdmin)return
   const altitude=reviewAltitude.trim()?Number(reviewAltitude):null
   if(altitude!==null&&(!Number.isFinite(altitude)||altitude<=0||altitude>1000)){setMessage('Altitude invalide : saisis une valeur entre 0 et 1 000 m.');return}
+  if(!multiAircraftReady&&reviewAircraftIds.length>1){setMessage('La multi-sélection nécessite la migration Supabase 014. Aucune modification enregistrée.');return}
   if(approve&&(!reviewAircraftIds.length||!altitude||reviewFeasibility!=='faisable')){setMessage('Pour valider : sélectionne un aéronef, précise une altitude et indique « Faisable ».');return}
   setApprovalBusy(true)
   const {error}=await supabase.rpc('admin_review_affaire',{p_affaire:selected.id,p_aircraft:reviewAircraftIds[0]||null,p_altitude_m:altitude,p_feasibility:reviewFeasibility,p_notes:reviewNotes,p_approve:approve})
@@ -116,8 +117,6 @@ export default function App(){
   if(multiAircraftReady){
    const {error:multiError}=await supabase.rpc('admin_set_mission_aircraft',{p_affaire:selected.id,p_aircraft_ids:reviewAircraftIds})
    if(multiError){setApprovalBusy(false);setMessage('Affectation multiple non enregistrée : '+multiError.message);return}
-  }else if(reviewAircraftIds.length>1){
-   setApprovalBusy(false);setMessage('La migration Supabase 014 est nécessaire pour activer plusieurs aéronefs. Le premier aéronef a été enregistré.');return
   }
   setApprovalBusy(false)
   const updated={...selected,selected_aircraft_id:reviewAircraftIds[0]||null,planned_altitude_m:altitude,feasibility:reviewFeasibility,feasibility_notes:reviewNotes,status:approve?'a_preparer':selected.status}
