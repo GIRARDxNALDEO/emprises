@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useState} from 'react'
-import {Archive,ArrowRight,Calculator,Download,FileImage,FolderOpen,LayoutDashboard,LogOut,MapPinned,Plus,Settings2,Shield,Trash2,Search,SlidersHorizontal,MapPin,CalendarDays,ChevronRight,Plane,RotateCcw,CheckCircle2} from 'lucide-react'
+import {Archive,ArrowRight,Calculator,Download,FileImage,FolderOpen,LayoutDashboard,LogOut,MapPinned,Plus,Settings2,Shield,Trash2,Search,SlidersHorizontal,MapPin,ChevronRight,Plane,RotateCcw} from 'lucide-react'
 import {supabase,isConfigured} from './lib/supabase'
 import {ZoneMap} from './components/ZoneMap'
 import {MissionWeather} from './components/MissionWeather'
