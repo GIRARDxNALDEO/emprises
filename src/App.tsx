@@ -120,7 +120,7 @@ export default function App(){
    setApprovalBusy(false);setMessage('La migration Supabase 014 est nécessaire pour activer plusieurs aéronefs. Le premier aéronef a été enregistré.');return
   }
   setApprovalBusy(false)
-  const updated={...selected,selected_aircraft_id:reviewAircraft||null,planned_altitude_m:altitude,feasibility:reviewFeasibility,feasibility_notes:reviewNotes,status:approve?'a_preparer':selected.status}
+  const updated={...selected,selected_aircraft_id:reviewAircraftIds[0]||null,planned_altitude_m:altitude,feasibility:reviewFeasibility,feasibility_notes:reviewNotes,status:approve?'a_preparer':selected.status}
   setSelected(updated)
   setMessage(approve?'Mission validée — aéronefs et altitude enregistrés.':'Analyse technique et aéronefs enregistrés.')
   await Promise.all([loadRequests(),loadAffaires()])
