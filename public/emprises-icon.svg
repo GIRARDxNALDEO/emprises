@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="EMPRISES">
+<defs><linearGradient id="a" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#102c43"/><stop offset="1" stop-color="#071724"/></linearGradient><linearGradient id="b" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#52e1d2"/><stop offset="1" stop-color="#29a5b7"/></linearGradient></defs>
+<rect width="512" height="512" rx="120" fill="url(#a)"/>
+<g fill="none" stroke="#53e0da" stroke-opacity=".14" stroke-width="2.3">
+<ellipse cx="285" cy="248" rx="210" ry="186" transform="rotate(-25 285 248)"/>
+<ellipse cx="285" cy="248" rx="174" ry="148" transform="rotate(-25 285 248)"/>
+<ellipse cx="285" cy="248" rx="138" ry="111" transform="rotate(-25 285 248)"/></g>
+<path d="M108 310 198 139l135 38 72 135-89 84-132-7Z" stroke="url(#b)" stroke-width="24" stroke-linejoin="round" fill="#33cccd" fill-opacity=".09"/>
+<path d="m108 310 119-35 106-98M227 275l89 121M227 275l178 37" stroke="#69ecdb" stroke-width="10" stroke-opacity=".85" stroke-linecap="round"/>
+<g fill="#eafffb"><circle cx="108" cy="310" r="15"/><circle cx="198" cy="139" r="15"/><circle cx="333" cy="177" r="15"/><circle cx="405" cy="312" r="15"/><circle cx="316" cy="396" r="15"/><circle cx="184" cy="389" r="15"/></g>
+<circle cx="227" cy="275" r="23" fill="#6df4e0" stroke="#0a2b3d" stroke-width="9"/>
+</svg>
