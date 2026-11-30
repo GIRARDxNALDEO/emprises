@@ -369,3 +369,83 @@
 .pref-flight-options input[type=checkbox]{width:17px;height:17px;accent-color:#26c6ba}
 .pref-flight-options p{width:100%;margin:0}
 .pricing-feedback-success{background:#123d3a;border:1px solid #279b83;padding:13px 15px;border-radius:9px;color:#bbf6e2;font-weight:700;font-size:12px;line-height:1.55}
+
+/* EMPRISES V3 — editorial, restrained technical interface. */
+:root{--surface-primary:#0b2231;--surface-floating:#102b3b;--stroke-soft:#2b4959;--brand-mint:#52d4c8;--ui-radius:18px}
+html{scroll-behavior:smooth}
+body{background:#071722}
+button,input,select,textarea{transition:border-color .16s ease,background-color .16s ease,box-shadow .16s ease}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid #67e7d5;outline-offset:3px}
+.sidebar{background:linear-gradient(176deg,#0b2433 0%,#091c29 80%);box-shadow:8px 0 42px #04101922}
+.sidebar nav{gap:4px}.sidebar nav button{padding:13px 15px;border-radius:10px;font-size:13px}
+.sidebar nav button.nav-active{background:linear-gradient(100deg,#145566c9,#183b4e);color:#eafffd;border:1px solid #267b82;box-shadow:inset 3px 0 #5ee4d0}
+.panel{box-shadow:0 12px 40px #04121d18;border:1px solid #ffffff13;border-radius:20px}
+.content{padding-top:27px}.top{margin-bottom:20px}.top h1{font-size:clamp(23px,2.4vw,31px);font-weight:690;letter-spacing:-.03em}.top select{border-radius:11px;background:#102e3e}
+.status{font-size:11px;font-weight:750;letter-spacing:.015em}
+.status-neutral{color:#c3d6e0;border-color:#587181;background:#1a303e}
+.status-progress{color:#94e7dc;border-color:#267e80;background:#104044}
+.status-warning{color:#f9d79c;border-color:#aa7a43;background:#3c342a}
+.status-success{color:#afe8bd;border-color:#3a8b61;background:#163e35}
+.status-muted{color:#a0aebb;border-color:#435463;background:#1a2a35}
+.hud-hero{position:relative;min-height:320px;padding:39px 45px;margin-bottom:22px;border-radius:22px;display:flex;align-items:flex-end;overflow:hidden;border:1px solid #5cced02b;background:radial-gradient(ellipse at 82% 18%,#266b7e 0%,#0b3042 43%,#071924 85%);box-shadow:0 30px 60px #03101a4a;isolation:isolate}
+.hud-hero-photo{position:absolute;inset:-1px;z-index:-3;background-size:cover;background-position:center 36%;filter:grayscale(1) contrast(1.2) brightness(.75);opacity:.54;mix-blend-mode:screen;transform:scale(1.005)}
+.hud-hero::before{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#061a29f5 0%,#0b2f3ac7 42%,#0e354970 100%),linear-gradient(0deg,#071824bd,transparent 55%);}
+.hud-hero-contour{position:absolute;inset:-18% -3% -25% 35%;z-index:-2;opacity:.5;pointer-events:none;background:repeating-radial-gradient(ellipse at 55% 60%,transparent 0px,transparent 15px,#7de0e927 16px,#7de0e927 17px,transparent 18px,transparent 31px);transform:rotate(-18deg);animation:hero-contours 26s ease-in-out infinite alternate}
+@keyframes hero-contours{from{transform:translateY(-13px) rotate(-18deg)}to{transform:translateY(17px) rotate(-7deg)}}
+.hud-hero-content{max-width:640px;position:relative;z-index:2}
+.hud-hero .hud-overline{font-size:10px;letter-spacing:.18em;color:#8ce5dc}
+.hud-hero h2{font-size:clamp(32px,3.8vw,60px);margin:14px 0 17px;font-weight:700;letter-spacing:-.065em;line-height:1.04;color:#f6fcfb}
+.hud-hero h2 em{font-weight:400;font-style:normal;color:#85e1d7}
+.hud-hero p{max-width:560px;font-size:14px;line-height:1.72;color:#c3dce2;margin:0 0 23px}
+.hud-hero-top{position:absolute;top:21px;right:26px;left:45px;display:flex;align-items:center;justify-content:space-between;gap:12px;color:#a6cbd2;font-size:9px;font-weight:750;letter-spacing:.15em;z-index:2}
+.hud-hero-top .hud-refresh{padding:9px 13px;background:#0b2c3da9;border-color:#75e0df44;color:#e5f7f5;letter-spacing:0;font-size:11px}
+.hud-hero-actions{display:flex;gap:12px;flex-wrap:wrap}
+.hud-hero-actions button{padding:12px 18px;min-height:42px}
+.hud-hero-actions .hud-hero-secondary{background:#ffffff14;border:1px solid #c8ece751;color:#ebfffc}
+.hud-stat{background:#102e3bdb;border-color:#ffffff20;border-radius:17px;min-height:140px;padding:21px;gap:12px}
+.hud-stat:hover{transform:translateY(-3px);border-color:#69d9d36b;background:#154052}
+.hud-stat strong{font-weight:680;letter-spacing:-.055em;font-size:39px}
+.hud-main-grid{margin-top:19px}
+/* Map controls: one coherent action bar, detailed layer options only on demand. */
+.map-workbar{display:flex;flex-direction:column;gap:13px;margin:12px 0 19px}
+.map-primary-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.map-file-action{display:inline-flex!important;align-items:center;justify-content:center;flex-direction:row;gap:9px;position:relative;cursor:pointer;background:#163b49;color:#e4f7f7;border:1px solid #3b6973;padding:11px 15px;border-radius:10px;font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden}
+.map-file-action input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+.map-primary-actions>button{padding:12px 15px;font-size:12px}
+.map-primary-actions .map-action-active{background:#1b7274}
+.map-layer-menu{position:relative;min-width:190px}
+.map-layer-menu summary{list-style:none;display:inline-flex;align-items:center;gap:10px;justify-content:space-between;cursor:pointer;color:#d7f0f2;border:1px solid #365965;background:#123342;border-radius:10px;padding:11px 15px;font-size:12px;font-weight:700;user-select:none;min-height:43px}
+.map-layer-menu summary::-webkit-details-marker{display:none}
+.map-layer-menu[open] summary{color:#efffff;background:#17495b;border-color:#57b7b7}
+.map-layer-count{width:20px;height:20px;border-radius:999px;display:grid;place-items:center;background:#37bfb2;color:#07343d;font-weight:900;font-size:10px}
+.map-layer-panel{position:absolute;top:calc(100% + 9px);left:0;z-index:1400;width:min(365px,calc(100vw - 45px));max-height:65vh;overflow-y:auto;background:#102c3c;border:1px solid #426979;box-shadow:0 25px 55px #03131d99;border-radius:15px;padding:17px;display:grid;gap:12px}
+.map-layer-panel h4{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:#74d7ce;margin:10px 0 0}
+.map-layer-panel h4:first-child{margin-top:0}
+.map-layer-panel>label{font-size:12px;color:#d1e8eb}
+.map-layer-choice{display:flex!important;align-items:center;gap:12px;cursor:pointer;font-size:12px!important;font-weight:590}
+.map-layer-choice input[type=checkbox]{width:17px;height:17px;flex:0 0 17px;accent-color:#42d1c5}
+.map-layer-panel p{margin:2px 0 0}
+.map-draw-actions{display:flex;align-items:end;gap:9px;flex-wrap:wrap;border-top:1px solid #2c4e5e;padding-top:12px}
+.map-draw-actions label{font-size:10px;letter-spacing:.04em;min-width:140px;color:#a9c5ce}
+.map-draw-actions input{min-width:155px;width:175px}
+.map-draw-actions select{width:175px}
+.map-draw-actions button{min-height:42px;font-size:12px}
+.map-quiet-button{background:transparent!important;color:#9ebec5!important;padding-inline:9px}
+.map-canvas{height:min(68vh,720px);min-height:430px;border-radius:14px;border:1px solid #47717e55}
+.zone-edit-list{background:#12303e9c;border-color:#305666;padding:12px 16px}
+.map-rte-note{display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:#a9cad2;font-size:11px;padding:10px 12px;background:#123744;border:1px solid #2f5f69;border-radius:8px;margin:9px 0}
+.map-rte-note a{color:#82d8d1;text-decoration:underline}
+.multi-aircraft-select{display:grid;gap:11px;min-width:0}
+.multi-aircraft-select>label{display:flex;gap:14px;align-items:baseline;color:#c0e0e5;font-size:12px}
+.multi-aircraft-tags{display:flex;gap:7px;flex-wrap:wrap;min-height:42px;background:#0a2330;border:1px solid #355968;padding:9px;border-radius:9px;align-items:center}
+.aircraft-tag{display:inline-flex;align-items:center;gap:8px;color:#e5fffb;background:#166160;border:1px solid #3b9f98;border-radius:7px;padding:6px 6px 6px 10px;font-size:11px;font-weight:700}
+.aircraft-tag small{font-size:10px;color:#b1e6e1}.aircraft-tag button{padding:0 6px;border:0;color:#e8fffe;background:transparent;font-size:16px}
+.aircraft-chooser{width:max-content;padding:9px 13px;font-size:12px}
+.aircraft-options{max-height:260px;overflow:auto;display:grid;gap:2px;background:#0c2431;border:1px solid #2f5965;border-radius:9px;padding:7px}
+.aircraft-option{display:flex!important;align-items:center;gap:12px;padding:9px 10px;border-radius:7px;cursor:pointer}
+.aircraft-option:hover{background:#173e4c}
+.aircraft-option input[type=checkbox]{width:17px;height:17px;flex:0 0 17px;accent-color:#4cd2c2}
+.aircraft-option span{display:grid;gap:3px}.aircraft-option strong{font-size:12px;color:#f0f8f8}.aircraft-option small{font-size:10px;color:#91b8be}
+@media(max-width:850px){.hud-hero{padding:65px 24px 29px;min-height:300px}.hud-hero-top{left:24px;right:16px}.hud-hero h2{font-size:clamp(30px,7vw,46px)}.hud-hero-top>span{display:none}.content{padding:19px}.map-layer-panel{left:auto;right:0}}
+@media(max-width:480px){.hud-hero-actions button{width:100%}.map-primary-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.map-primary-actions>*{width:100%}.map-layer-menu summary{width:100%}.map-draw-actions label{flex:1}.map-draw-actions input,.map-draw-actions select{width:100%;max-width:100%}}
+@media(prefers-reduced-motion:reduce){.hud-hero-contour{animation:none}}
