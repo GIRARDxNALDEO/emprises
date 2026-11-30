@@ -666,3 +666,20 @@ input::placeholder,textarea::placeholder{color:#648b9a}
 .fleet-workspace,.requests-workspace,.users-panel,.trash-panel{border-color:#ffffff21}
 .fleet-workspace .panel-head,.requests-workspace .panel-head,.users-panel>.panel-head{padding-bottom:13px;border-bottom:1px solid #ffffff15}
 @media(max-width:670px){.module-intro{padding:24px 20px;min-height:170px;margin:-1px -1px 20px}.module-intro h2{font-size:27px}.module-intro p{font-size:12px}.module-intro-detail{font-size:10px}}
+
+/* EMPRISES — fluid topographic anamorphosis, mapped to actual scroll progress.
+   Fixed visual layer never intercepts clicks or creates a scroll bar. */
+.app-shell{--ambient-rise:0px;--ambient-drift:0px;--ambient-rotation:0deg;--ambient-scale:1;--ambient-progress:0;isolation:isolate;position:relative;overflow-x:clip;background:radial-gradient(ellipse at 92% 9%,#123b4a 0%,transparent 46%),radial-gradient(ellipse at 1% 75%,#102d40 0%,transparent 51%),#071723}
+.app-shell::before{content:none!important;animation:none!important}
+.ambient-field{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none;contain:strict}
+.ambient-field-orbit{position:absolute;will-change:transform;pointer-events:none;transform-origin:center;border-radius:49% 51% 58% 42% / 59% 43% 57% 41%;background:radial-gradient(ellipse at 44% 33%,#3dc7d71b,transparent 45%),repeating-radial-gradient(ellipse 52% 43% at 59% 48%,transparent 0 17px,#76dee624 18px,#76dee624 19px,transparent 20px 34px);box-shadow:inset 0 0 120px #4cd4d70a}
+.ambient-field-orbit-a{width:min(108vw,1460px);height:min(115vh,1160px);right:-19vw;top:-30vh;opacity:.73;transform:translate3d(var(--ambient-drift),var(--ambient-rise),0) rotate(calc(-16deg + var(--ambient-rotation))) scale(var(--ambient-scale))}
+.ambient-field-orbit-b{width:min(77vw,960px);height:min(94vh,880px);left:-28vw;bottom:-45vh;opacity:.32;transform:translate3d(calc(var(--ambient-drift) * -0.65),calc(var(--ambient-rise) * -0.55),0) rotate(calc(24deg - var(--ambient-rotation))) scale(var(--ambient-scale));background:radial-gradient(ellipse at 70% 41%,#3c9cbe19,transparent 54%),repeating-radial-gradient(ellipse at 53% 48%,transparent 0 16px,#6fe8e61b 17px,#6fe8e61b 18px,transparent 19px 30px)}
+.ambient-field-glow{position:absolute;width:60vw;height:75vh;right:-20vw;top:20vh;opacity:calc(.2 + var(--ambient-progress) * .2);background:radial-gradient(ellipse,#32a8ba20,transparent 69%);filter:blur(40px);transform:translate3d(calc(var(--ambient-drift) * -.5),calc(var(--ambient-rise) * .65),0)}
+.app-shell>.sidebar,.app-shell>.content{position:relative;z-index:1}
+.app-shell>.sidebar{z-index:3}
+.app-shell>.content{z-index:2;background:transparent}
+.map-layer-menu[open] .map-layer-panel{animation:map-layer-appear .16s ease-out;transform-origin:top left}
+@keyframes map-layer-appear{from{opacity:0;transform:translateY(-5px) scale(.99)}to{opacity:1;transform:translateY(0) scale(1)}}
+@media(max-width:850px){.ambient-field-orbit-a{right:-70vw;width:150vw;opacity:.43}.ambient-field-orbit-b{left:-85vw;width:145vw;opacity:.2}.ambient-field-glow{opacity:.12;filter:blur(55px)}}
+@media(prefers-reduced-motion:reduce){.ambient-field-orbit,.ambient-field-glow{will-change:auto;transform:none!important;animation:none!important}.map-layer-menu[open] .map-layer-panel{animation:none}}
