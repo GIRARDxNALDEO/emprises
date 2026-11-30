@@ -35,10 +35,10 @@
 .theme-naldeo .sidebar{background:#102b3b;border-right-color:#306779}
 .theme-naldeo .brand{border-bottom-color:#39788b}
 .theme-naldeo .eyebrow,.theme-naldeo .brand small{color:#78d3dd}
-.theme-naldeo button:not(.ghost):not(.danger):not(.affaire-row){background:#167b91}
-.theme-naldeo button:not(.ghost):not(.danger):not(.affaire-row):hover{background:#208da3}
-.theme-naldeo .panel{border-color:#37596b}
-.theme-naldeo .status{border-color:#43879c;color:#8de0e4}
+/* NALDEO keeps a subtly bluer accent without overriding interactive cards, warnings, or status semantics. */
+.theme-naldeo{--ui-accent:#68d5e0;--ui-border:rgba(134,211,224,.18)}
+.theme-naldeo .workspace-create,.theme-naldeo .create-submit{background:#197c90;color:#ecfeff}
+.theme-naldeo .workspace-create:hover,.theme-naldeo .create-submit:hover{background:#239cb0}
 .theme-naldeo .naldeo-wordmark{font-family:Arial,Helvetica,sans-serif;color:#f4fdff;font-size:23px;font-weight:800;letter-spacing:.12em;white-space:nowrap}
 .theme-naldeo .brand{flex-wrap:wrap}
 .theme-naldeo .brand>div:last-child{min-width:0}
