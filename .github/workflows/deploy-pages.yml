@@ -20,6 +20,10 @@ jobs:
           node-version: '22'
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+      - name: Generate app icons
+        run: |
+          npm install --no-save --no-audit --no-fund sharp
+          node scripts/build-app-icons.mjs
       - name: Build
         env:
           GITHUB_PAGES: 'true'
