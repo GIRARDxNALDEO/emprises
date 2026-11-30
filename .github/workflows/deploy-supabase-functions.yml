@@ -33,4 +33,4 @@ jobs:
       - name: Déployer la fonction sécurisée manage-users
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: supabase functions deploy manage-users --project-ref sswadjbntazawikvrijy
+        run: supabase functions deploy manage-users --remote=sswadjbntazawikvrijy --yes
