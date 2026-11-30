@@ -41,6 +41,7 @@ export default function App(){
  const [affaireSearch,setAffaireSearch]=useState('')
  const [affaireFilter,setAffaireFilter]=useState('all')
  const [showNewAffaire,setShowNewAffaire]=useState(false)
+ useEffect(()=>{setAffaireFilter('all');setAffaireSearch('');setShowNewAffaire(false)},[view])
  const [adminOrgIds,setAdminOrgIds]=useState<string[]>([])
  const [requests,setRequests]=useState<Affaire[]>([])
  const [catalog,setCatalog]=useState<Aircraft[]>([])
@@ -210,7 +211,7 @@ export default function App(){
   e.preventDefault();if(!supabase||!user||!org)return
   const {error}=await supabase.from('affaires').insert({organization_id:org,reference,title,client,commune,owner_id:user.id})
   if(error){setMessage(error.message);return}
-  setReference('');setTitle('');setClient('');setCommune('');setMessage('Affaire créée en brouillon : dessine les zones puis transmets la demande.');await loadAffaires()
+  setReference('');setTitle('');setClient('');setCommune('');setShowNewAffaire(false);setMessage('Affaire créée en brouillon : dessine les zones puis transmets la demande.');await loadAffaires()
  }
  async function changeStatus(status:'archivee'|'supprimee'|'brouillon'){
   if(!supabase||!selected)return
@@ -251,7 +252,7 @@ export default function App(){
     </section>
    </div>
     : <div className="detail mission-workspace"><div className="detail-top"><button className="ghost" onClick={()=>setSelected(null)}>← {view==='requests'?'Demandes en attente':'Retour'}</button><span className={'status status-'+missionStatusTone(selected.status)}>{missionStatusLabel(selected.status)}</span>{isAdmin&&<div className="admin-actions"><Shield size={16}/>{selected.status==='archivee'||selected.status==='supprimee'?<button onClick={()=>changeStatus('brouillon')}>Restaurer</button>:<button onClick={()=>changeStatus('archivee')}><Archive size={15}/> Archiver</button>}{selected.status!=='supprimee'&&<button className="danger" onClick={()=>changeStatus('supprimee')}><Trash2 size={15}/> Corbeille</button>}</div>}</div>
-      <div className="mission-context"><span className="section-overline">DOSSIER DE MISSION</span><div className="mission-context-row"><div><h2>{selected.title}</h2><p><MapPin size={14}/>{selected.commune||'Commune non renseignée'} <span>·</span> {selected.client||'Client non renseigné'} <span>·</span> {selectedOrgName}</p></div><div className="mission-context-code">{selected.reference}</div></div></div>
+      <div className="mission-context"><span className="section-overline">DOSSIER DE MISSION</span><div className="mission-context-row"><div><h2>{selected.title}</h2><p><MapPin size={14}/>{selected.commune||'Commune non renseignée'} <span>·</span> {selected.client||'Client non renseigné'} <span>·</span> {selectedOrgName}</p></div><div className="mission-context-code">{selected.reference}</div></div><div className="mission-context-stats"><span><MapPinned size={15}/><strong>{zones.length}</strong> emprise{zones.length>1?'s':''}</span><span><Plane size={15}/><strong>{activeAircraft.length}</strong> aéronef{activeAircraft.length>1?'s':''}</span><span><span className={'context-status-dot status-dot-'+missionStatusTone(selected.status)}/>{missionStatusLabel(selected.status)}</span></div></div>
       <div className="buttons mission-tabs" role="tablist" aria-label="Modules de la mission"><button className={tab==='map'?'':'ghost'} onClick={()=>setTab('map')}><MapPinned size={17}/> Carte et emprises</button><button className={tab==='pricing'?'':'ghost'} onClick={()=>setTab('pricing')}><Calculator size={17}/> Chiffrage</button><button className={tab==='illiwap'?'':'ghost'} onClick={()=>setTab('illiwap')}><FileImage size={17}/> Publication Illiwap</button>{selectedIsAdmin&&<button className={tab==='admin'?'':'ghost'} onClick={()=>setTab('admin')}><Settings2 size={17}/> Barèmes administrateur</button>}</div>
       {tab==='map'&&<MissionWeather zones={zones} commune={selected.commune}/>}
       {tab==='illiwap'&&<IlliwapEditor key={selected.id} affaire={selected} zones={zones} company={orgs.find(o=>o.id===selected.organization_id)?.name.toUpperCase().includes('NALDEO')?'NALDEO':'RHOTOR'} flightStart={flightStart} flightEnd={flightEnd} canManageSharedAssets={isAnyAdmin}/>}
