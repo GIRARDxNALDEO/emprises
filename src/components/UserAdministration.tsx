@@ -78,6 +78,7 @@ export function UserAdministration({organizations,adminOrgIds,currentUserId}:{or
   finally{setEditingId(null)}
  }
  return <section className="panel users-panel">
+  <div className="module-intro module-intro-users"><span className="section-overline">ÉQUIPE · ACCÈS SÉCURISÉS</span><h2>Chaque collaborateur, au bon endroit.</h2><p>Invitez vos équipes, attribuez leurs autorisations et gérez les accès RHOTOR et NALDEO depuis une interface unique.</p><span className="module-intro-detail"><Shield size={15}/> Autorisations vérifiées côté Supabase</span></div>
   <div className="panel-head"><div><h3><Users size={19}/> Administration des utilisateurs</h3><p className="hint">Invitations et autorisations par organisation. Les rôles sont contrôlés côté serveur dans Supabase.</p></div><button type="button" className="ghost" onClick={()=>void reload()} disabled={loading||submitting}><RefreshCw size={16}/> Actualiser</button></div>
   <div className="users-toolbar"><label>Organisation administrée<select value={organization} onChange={e=>{setOrganization(e.target.value);setNotice('');setInitialized(false)}}>{adminOrganizations.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select></label><p className="hint">Les utilisateurs RHOTOR et NALDEO sont gérés séparément. Seuls les administrateurs autorisés peuvent agir.</p></div>
   <div className="users-layout"><form className="users-form" onSubmit={e=>void invite(e)}>
