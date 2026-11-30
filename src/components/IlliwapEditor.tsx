@@ -49,9 +49,11 @@ function mapMarkup(zones:ZoneJson[],base:'plan'|'ortho'){
  }).join('')
  const midlat=(lat0+lat1)/2
  const metersPixel=156543.03392*Math.cos(midlat*Math.PI/180)/2**zoom
- const barM=Math.pow(10,Math.floor(Math.log10(170*metersPixel)))
- const barPX=Math.min(210,barM/metersPixel)
- return {image:url.toString(),svg:`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${polygons}</svg>`,scale:`<div class="map-scale"><div style="border-bottom:4px solid #122d3c;width:${barPX}px;height:9px"></div>${barM>=1000?barM/1000+' km':barM+' m'}</div>`}
+ const ideal=W*.22*metersPixel
+ const power=10**Math.floor(Math.log10(Math.max(ideal,.1)))
+ const barM=[1,2,5,10].map(v=>v*power).filter(v=>v<=ideal).at(-1)??power
+ const barWidthPct=Math.min(35,100*(barM/metersPixel)/W)
+ return {image:url.toString(),svg:`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${polygons}</svg>`,scale:`<div class="map-scale"><div style="border-bottom:4px solid #122d3c;width:${barWidthPct}%;min-width:32px;height:9px"></div>${barM>=1000?barM/1000+' km':barM+' m'}</div>`}
 }
 const loadImage=(file:File):Promise<string>=>new Promise((resolve,reject)=>{
  if(!file.type.startsWith('image/')){reject(new Error('Choisis une image JPG ou PNG.'));return}
@@ -111,6 +113,8 @@ export function IlliwapEditor({affaire,zones,company,flightStart='',flightEnd=''
   @page{size:A5 portrait;margin:0}*{box-sizing:border-box}html,body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#132f40;background:#eef2f5}body{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .bar{max-width:148mm;margin:0 auto;background:#e9f5f4;padding:12px;display:flex;gap:16px;align-items:center;justify-content:space-between;font:12px Arial}.bar button{border:0;border-radius:5px;background:#087c85;color:white;padding:11px 15px;font-weight:bold;cursor:pointer}
   .sheet{width:148mm;height:210mm;background:#fff;margin:0 auto;overflow:hidden;box-shadow:0 8px 28px #1233}
+  .north{background:transparent!important;box-shadow:none!important;padding:1mm!important}
+  .map-scale{background:transparent!important;box-shadow:none!important;text-shadow:0 1px 3px #fff,0 -1px 3px #fff;font-size:10pt!important;font-weight:800}
   .hero{position:relative;height:41mm;background:#d7e6ed;overflow:hidden}
   .hero-img{width:100%;height:100%;object-fit:cover;object-position:center 34%;display:block}
   .hero-placeholder{height:100%;background:linear-gradient(130deg,#12394a,#168e94);color:white;display:flex;flex-direction:column;justify-content:center;padding:15mm}.hero-placeholder div{font-size:20pt;font-weight:bold}.hero-placeholder span{font-size:9pt;margin-top:3mm}
