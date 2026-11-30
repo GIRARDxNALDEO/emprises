@@ -2,6 +2,8 @@ import {useCallback,useEffect,useMemo,useState} from 'react'
 import {ArrowRight,CalendarClock,CheckCircle2,CloudSun,FolderOpen,MapPin,RefreshCw,ShieldAlert,Target,Wind} from 'lucide-react'
 import {supabase} from '../lib/supabase'
 import {MissionWeather} from './MissionWeather'
+import {getBrandAsset} from '../lib/sharedAssets'
+import {missionStatusLabel} from '../lib/missionStatus'
 import type {ZoneJson} from '../lib/exports'
 
 export type DashboardAffaire={
@@ -14,10 +16,6 @@ type Upcoming={affaire:DashboardAffaire,plannedDate:string|null,missionStatus:st
 type Props={orgs:{id:string,name:string}[],adminOrgIds:string[],onOpen:(affaire:DashboardAffaire)=>void,onRequests:()=>void,onAffaires:()=>void}
 const dateFmt=(date:string)=>new Intl.DateTimeFormat('fr-FR',{day:'2-digit',month:'short',year:'numeric',timeZone:'Europe/Paris'}).format(new Date(date+'T12:00:00+01:00'))
 const niceOrg=(s:string)=>s.replace(/^RHOTOR SOLUTIONS$/i,'RHOTOR')
-const statusLabel=(status:string)=>({
- brouillon:'Brouillon',a_chiffrer:'En attente de validation',a_preparer:'À préparer',
- en_cours:'En cours',realisee:'Réalisée'
-} as Record<string,string>)[status]??status
 
 export function MissionDashboard({orgs,adminOrgIds,onOpen,onRequests,onAffaires}:Props){
  const [affaires,setAffaires]=useState<DashboardAffaire[]>([])
@@ -26,6 +24,8 @@ export function MissionDashboard({orgs,adminOrgIds,onOpen,onRequests,onAffaires}
  const [loading,setLoading]=useState(true)
  const [error,setError]=useState('')
  const [refresh,setRefresh]=useState(0)
+ const [heroPhoto,setHeroPhoto]=useState('')
+ useEffect(()=>{let mounted=true;void getBrandAsset('cover/illiwap-cover').then(src=>{if(mounted&&src)setHeroPhoto(src)});return()=>{mounted=false}},[])
  const load=useCallback(async()=>{
   if(!supabase)return
   setLoading(true);setError('')
@@ -75,9 +75,13 @@ export function MissionDashboard({orgs,adminOrgIds,onOpen,onRequests,onAffaires}
  const programmed=affaires.filter(a=>scheduleByAffaire.has(a.id)).length
  const formatOrg=(id:string)=>niceOrg(orgs.find(o=>o.id===id)?.name??'Organisation')
  return <div className="hud-dashboard">
-  <section className="hud-intro">
-   <div><span className="hud-overline"><Target size={15}/> CENTRE DE CONTRÔLE · EMPRISES</span><h2>Tableau de bord</h2><p>Vue opérationnelle de vos missions accessibles, tous espaces confondus.</p></div>
-   <button className="hud-refresh" onClick={()=>setRefresh(n=>n+1)} disabled={loading}><RefreshCw size={16}/> Actualiser</button>
+  <section className="hud-intro hud-hero">
+   {heroPhoto&&<div className="hud-hero-photo" style={{backgroundImage:`url("${heroPhoto}")`}} aria-hidden="true"/>}
+   <div className="hud-hero-contour" aria-hidden="true"/>
+   <div className="hud-hero-content"><span className="hud-overline"><Target size={15}/> CENTRE DE MISSION · EMPRISES</span><h2>Vos missions, <em>en perspective.</em></h2><p>Une plateforme pour préparer, cartographier et coordonner vos opérations aériennes, du premier périmètre au dossier réglementaire.</p>
+    <div className="hud-hero-actions"><button onClick={onAffaires}>Ouvrir mes affaires <ArrowRight size={17}/></button>{adminOrgIds.length>0&&<button className="hud-hero-secondary" onClick={onRequests}>Examiner les demandes <ShieldAlert size={16}/></button>}</div>
+   </div>
+   <div className="hud-hero-top"><span>PLATEFORME DE PRÉPARATION UAS</span><button className="hud-refresh" onClick={()=>setRefresh(n=>n+1)} disabled={loading}><RefreshCw size={15}/> Actualiser</button></div>
   </section>
   <div className="hud-stats">
    <button onClick={onAffaires} className="hud-stat"><span><FolderOpen size={17}/> Affaires actives</span><strong>{loading?'—':affaires.length}</strong><small>Accéder aux dossiers <ArrowRight size={13}/></small></button>
@@ -92,14 +96,14 @@ export function MissionDashboard({orgs,adminOrgIds,onOpen,onRequests,onAffaires}
     {loading?<p className="hint">Chargement des missions…</p>:upcoming.length===0?<div className="hud-no-missions"><FolderOpen size={25}/><p>Aucune mission active accessible.</p><button onClick={onAffaires}>Consulter mes affaires</button></div>
     :<div className="hud-mission-list">{upcoming.map(m=><button key={m.affaire.id} className="hud-mission" onClick={()=>onOpen(m.affaire)}>
       <div className={'hud-mission-date '+(!m.plannedDate?'undated':'')}>{m.plannedDate?<><strong>{m.plannedDate.slice(8,10)}</strong><small>{new Intl.DateTimeFormat('fr-FR',{month:'short'}).format(new Date(m.plannedDate+'T12:00:00'))}</small></>:<><CalendarClock size={19}/><small>À dater</small></>}</div>
-      <div className="hud-mission-description"><span className="hud-mission-ref">{formatOrg(m.affaire.organization_id)} · {m.affaire.reference}</span><strong>{m.affaire.title}</strong><small><MapPin size={12}/>{m.affaire.commune||'Commune non renseignée'} <span className="hud-mid-dot">·</span> {statusLabel(m.affaire.status)}</small></div>
+      <div className="hud-mission-description"><span className="hud-mission-ref">{formatOrg(m.affaire.organization_id)} · {m.affaire.reference}</span><strong>{m.affaire.title}</strong><small><MapPin size={12}/>{m.affaire.commune||'Commune non renseignée'} <span className="hud-mid-dot">·</span> {missionStatusLabel(m.affaire.status)}</small></div>
       <ArrowRight size={17} className="hud-mission-arrow"/>
     </button>)}</div>}
     {upcoming.length>0&&<p className="hud-caption"><CalendarClock size={13}/> Les dates proviennent des missions planifiées en base. Les dossiers non datés sont signalés « À dater ».</p>}
    </section>
    <section className="panel hud-next">
     <div className="panel-head"><div><span className="hud-section-tag"><Target size={14}/> FOCUS MISSION</span><h3>{focus?'Prochaine intervention':'Préparation de vol'}</h3></div></div>
-    {focus?<><div className="hud-next-meta"><span>{formatOrg(focus.organization_id)}</span><span className="hud-next-status">{statusLabel(focus.status)}</span></div><h4>{focus.reference} · {focus.title}</h4><p><MapPin size={15}/>{focus.commune||'Commune non renseignée'}</p><div className="hud-next-detail"><span>Intervention</span><strong>{nextPlanned&&nextPlanned.affaire.id===focus.id?dateFmt(nextPlanned.plannedDate!):'Date à programmer'}</strong></div><button className="hud-next-open" onClick={()=>onOpen(focus)}>Ouvrir le dossier <ArrowRight size={16}/></button></>:<><p className="hint">Tes prochaines missions apparaîtront ici après leur création.</p><button onClick={onAffaires}>Mes affaires <ArrowRight size={15}/></button></>}
+    {focus?<><div className="hud-next-meta"><span>{formatOrg(focus.organization_id)}</span><span className="hud-next-status">{missionStatusLabel(focus.status)}</span></div><h4>{focus.reference} · {focus.title}</h4><p><MapPin size={15}/>{focus.commune||'Commune non renseignée'}</p><div className="hud-next-detail"><span>Intervention</span><strong>{nextPlanned&&nextPlanned.affaire.id===focus.id?dateFmt(nextPlanned.plannedDate!):'Date à programmer'}</strong></div><button className="hud-next-open" onClick={()=>onOpen(focus)}>Ouvrir le dossier <ArrowRight size={16}/></button></>:<><p className="hint">Tes prochaines missions apparaîtront ici après leur création.</p><button onClick={onAffaires}>Mes affaires <ArrowRight size={15}/></button></>}
    </section>
   </div>
   <div className="hud-weather-head"><div><span className="hud-section-tag"><Wind size={14}/> BRIEFING MÉTÉOROLOGIQUE</span><h3><CloudSun size={19}/> Météo du prochain site</h3></div>{focus&&<span className="hud-section-count">{focus.reference} · {focus.commune||'Zone de vol'}</span>}</div>
