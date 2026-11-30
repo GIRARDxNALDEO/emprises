@@ -71,6 +71,7 @@ export function IlliwapEditor({affaire,zones,company,flightStart='',flightEnd=''
  const [savingShared,setSavingShared]=useState(false)
  const [sharedMessage,setSharedMessage]=useState('')
  const [logo,setLogo]=useState('')
+ const [communeLogo,setCommuneLogo]=useState('')
  const [busy,setBusy]=useState(false)
  const [error,setError]=useState('')
  useEffect(()=>{setOrg(company)},[company])
@@ -78,9 +79,9 @@ export function IlliwapEditor({affaire,zones,company,flightStart='',flightEnd=''
  useEffect(()=>{let cancelled=false;setSharedLogo('');const path=org==='NALDEO'?'logos/naldeo-logo':'logos/rhotor-logo';void getBrandAsset(path).then(url=>{if(!cancelled)setSharedLogo(url??'')});return()=>{cancelled=true}},[org])
  useEffect(()=>{if(flightStart)setStart(flightStart.slice(0,10));if(flightEnd)setEnd(flightEnd.slice(0,10))},[flightStart,flightEnd])
  useEffect(()=>{setCommune(affaire.commune)},[affaire.commune])
- async function upload(e:React.ChangeEvent<HTMLInputElement>,kind:'photo'|'logo'){
+ async function upload(e:React.ChangeEvent<HTMLInputElement>,kind:'photo'|'logo'|'commune'){
   const f=e.target.files?.[0];if(!f)return
-  try{setError('');const data=await loadImage(f);if(kind==='photo')setPhoto(data);else setLogo(data)}
+  try{setError('');const data=await loadImage(f);if(kind==='photo')setPhoto(data);else if(kind==='commune')setCommuneLogo(data);else setLogo(data)}
   catch(ex){setError(ex instanceof Error?ex.message:'Image invalide')}
   e.target.value=''
  }
@@ -105,6 +106,7 @@ export function IlliwapEditor({affaire,zones,company,flightStart='',flightEnd=''
   const cover=photo||sharedPhoto
   const photoHTML=cover?`<img src="${htmlEsc(cover)}" alt="Photographie drone" class="hero-img"/>`:'<div class="hero-placeholder"><div>MISSION DRONE</div><span>Photo à intégrer dans l’éditeur</span></div>'
   const title=`VOL DE DRONE`
+  const communeLogoMarkup=communeLogo?`<img class="municipal-logo" src="${htmlEsc(communeLogo)}" alt="Logo de la commune"/>`:''
   const html=`<!doctype html><html lang="fr"><head><meta charset="utf-8"/><title>${htmlEsc(affaire.reference)} — Publication Illiwap</title><style>
   @page{size:A5 portrait;margin:0}*{box-sizing:border-box}html,body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#132f40;background:#eef2f5}body{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .bar{max-width:148mm;margin:0 auto;background:#e9f5f4;padding:12px;display:flex;gap:16px;align-items:center;justify-content:space-between;font:12px Arial}.bar button{border:0;border-radius:5px;background:#087c85;color:white;padding:11px 15px;font-weight:bold;cursor:pointer}
@@ -116,6 +118,7 @@ export function IlliwapEditor({affaire,zones,company,flightStart='',flightEnd=''
   .logo{position:absolute;right:7mm;top:5mm;padding:0;max-width:43mm;max-height:18mm;object-fit:contain;background:transparent;border-radius:0}
   .body{padding:6mm 9mm 0}.kicker{font-size:7pt;color:#16828b;font-weight:800;letter-spacing:1.6px}
   h1{margin:2mm 0 4mm;font-size:27pt;line-height:1.05;letter-spacing:-1.1px;font-weight:900}
+  .title-line{display:flex;align-items:center;justify-content:space-between;gap:4mm}.title-line h1{flex:1;min-width:0}.municipal-logo{width:auto;height:auto;max-height:22mm;max-width:29mm;object-fit:contain;display:block;flex-shrink:0;background:transparent}
   .lead{font-size:10pt;line-height:1.37;margin:0 0 4mm;font-weight:550}
   .date{display:flex;align-items:center;gap:3mm;padding:3mm 4mm;margin:4mm 0 4mm;background:#e9f4f4;border-left:1.1mm solid #008e94;font-size:9pt}
   .date strong{font-size:11pt}.subhead{display:flex;justify-content:space-between;align-items:center;margin:0 0 2mm;font-size:8pt;font-weight:800;text-transform:uppercase;letter-spacing:.7px}
@@ -133,11 +136,11 @@ export function IlliwapEditor({affaire,zones,company,flightStart='',flightEnd=''
   @media print{html,body{width:148mm;height:210mm;background:white}.bar{display:none}.sheet{box-shadow:none;margin:0;page-break-after:avoid}}
   </style></head><body><div class="bar"><span id="map-state">Chargement du fond cartographique IGN…</span><button id="print" disabled onclick="window.print()">Imprimer / Enregistrer en PDF A5</button></div><article class="sheet">
   <div class="hero">${photoHTML}<img class="logo" src="${htmlEsc(header)}" alt="Logo officiel ${companyName}"/></div>
-  <div class="body"><div class="kicker">INFORMATION AUX HABITANTS · ${htmlEsc(commune||'VOTRE COMMUNE')}</div><h1>${title}</h1>
+  <div class="body"><div class="kicker">INFORMATION AUX HABITANTS · ${htmlEsc(commune||'VOTRE COMMUNE')}</div><div class="title-line"><h1>${title}</h1>${communeLogoMarkup}</div>
   <p class="lead">${htmlEsc(notice)}<br/>La société <strong>${companyName}</strong> a été missionnée pour réaliser un vol de drone dans votre commune, selon l’emprise définie sur la carte ci-dessous.</p>
   <div class="date">Période de vol : <strong>du ${htmlEsc(frenchDate(start))} au ${htmlEsc(frenchDate(end))}</strong></div>
   <div class="subhead">Périmètre prévisionnel de vol <span>${htmlEsc(affaire.reference)}</span></div>
-  <div class="map"><img id="ign-map" src="${htmlEsc(map.image)}" alt="Fond cartographique IGN" onload="document.getElementById('map-state').textContent='Carte IGN prête';document.getElementById('print').disabled=false" onerror="document.getElementById('map-state').textContent='Carte IGN indisponible, ne pas imprimer'"/>${map.svg}<div class="north">N ↑</div>${map.scale}</div>
+  <div class="map"><img id="ign-map" src="${htmlEsc(map.image)}" alt="Fond cartographique IGN" onload="document.getElementById('map-state').textContent='Carte IGN prête';document.getElementById('print').disabled=false" onerror="document.getElementById('map-state').textContent='Carte IGN indisponible, ne pas imprimer'"/>${map.svg}<div class="north"><svg width="35" height="50" viewBox="0 0 35 50" aria-label="Nord"><path d="M17.5 2L5 37l12.5-9L30 37Z" fill="#142e3a"/><path d="M17.5 2V28L5 37Z" fill="#f2f7f8" stroke="#142e3a" stroke-width="1"/><text x="17.5" y="48" text-anchor="middle" font-size="11" font-weight="800" fill="#142e3a">N</text></svg></div>${map.scale}</div>
   <p class="legal"><strong>Professionnels qualifiés · Respect de la vie privée.</strong> La mission est réalisée par des télépilotes disposant des qualifications requises selon la réglementation applicable sous le contrôle de la DGAC. Les survols éventuels de propriétés privées sont soumis aux règles applicables. Aucune prise de vue ciblant l’intimité d’un espace privé ne sera volontairement réalisée sans l’accord préalable des personnes concernées.</p>
   </div><div class="foot"><span>Une question sur cette intervention ?<br/>Contactez le télépilote</span><strong>${htmlEsc(phone)}</strong></div>
   <p class="tiny">Emprise et période prévisionnelles · Fond © IGN / Géoplateforme · Les autorisations aériennes sont vérifiées séparément.</p>
@@ -157,6 +160,7 @@ export function IlliwapEditor({affaire,zones,company,flightStart='',flightEnd=''
   <label className="illiwap-wide">Phrase d’introduction<textarea value={notice} onChange={e=>setNotice(e.target.value)} rows={2} maxLength={240}/></label>
   <label>Fond de carte<select value={basemap} onChange={e=>setBasemap(e.target.value as 'plan'|'ortho')}><option value="plan">Plan IGN</option><option value="ortho">Orthophotographie IGN</option></select></label>
   <div className="illiwap-upload"><label><Upload size={14}/> Photo de couverture (JPG/PNG)<input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>void upload(e,'photo')}/></label><small>{photo?'Photo spécifique à cette publication':sharedPhoto?'Couverture partagée chargée automatiquement':'Aucune couverture partagée : un administrateur doit la définir'}</small></div>
+  <div className="illiwap-upload"><label><Upload size={14}/> Logo de la commune (JPG/PNG)<input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>void upload(e,'commune')}/></label><small>{communeLogo?'Logo de la commune intégré à la publication':'Facultatif, selon la mairie concernée'}</small></div>
   <div className="illiwap-upload illiwap-wide"><label><Upload size={14}/> Logo officiel {org} (JPG/PNG)<input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>void upload(e,'logo')}/></label><small>{logo?'Logo spécifique à cette publication':sharedLogo?'Logo officiel partagé chargé automatiquement':org==='RHOTOR'?'Logo RHOTOR de l’application utilisé par défaut':'Logo officiel NALDEO partagé à installer par un administrateur'}</small></div>
  </div>
  {canManageSharedAssets&&<div className="illiwap-shared"><h4>Bibliothèque de visuels communs · Administration</h4><p className="hint">Enregistre une seule fois les fichiers officiels. Ils seront disponibles sur tous les ordinateurs, sans stockage local. Ne publie que des images autorisées pour communication externe.</p><div className="illiwap-shared-grid"><label>Définir la photo de couverture commune<input disabled={savingShared} type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>void uploadShared(e,'photo')}/></label><label>Définir le logo officiel commun {org}<input disabled={savingShared} type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>void uploadShared(e,'logo')}/></label></div>{sharedMessage&&<p className="hint" role="status">{sharedMessage}</p>}</div>}
