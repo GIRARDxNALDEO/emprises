@@ -336,3 +336,30 @@
 .users-footnote{display:flex;gap:8px;align-items:flex-start}
 @media(max-width:1150px){.users-layout{grid-template-columns:1fr}}
 @media(max-width:700px){.users-row{flex-direction:column;align-items:stretch}.users-controls{justify-content:space-between}.users-controls label{flex:1}.users-controls select{width:100%}}
+
+/* Accessible polygon vertex manipulation and safety overlays. */
+.emprises-vertex{border:2px solid #073f46;background:#19e3c9;border-radius:50%;box-shadow:0 1px 5px #000a;cursor:grab!important}
+.emprises-vertex span{display:block;width:100%;height:100%;border:2px solid white;border-radius:50%}
+.emprises-vertex:active{cursor:grabbing!important}
+.zone-edit-list{padding:13px 15px;margin:12px 0;background:#143542;border:1px solid #2b6972;border-radius:10px;display:grid;gap:12px}
+.zone-edit-list strong,.zone-edit-panel strong{font-size:13px;color:#d9f9f5}
+.zone-edit-list>div{display:flex;flex-wrap:wrap;gap:8px}.zone-edit-list button{font-size:11px;padding:8px 11px}
+.zone-edit-panel{border:1px solid #17acaa;border-radius:10px;padding:13px;margin:13px 0;background:#103641;display:flex;align-items:end;gap:12px;flex-wrap:wrap}
+.zone-edit-panel label{display:grid;gap:6px;min-width:170px;font-size:12px;color:#c1e9e9}
+.zone-edit-panel input,.zone-edit-panel select{min-width:170px}
+.simple-estimate .panel-head h3{display:flex;align-items:center;gap:9px}
+.simple-estimate-figures{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px;margin:17px 0}
+.simple-estimate-figures>div{background:#123a47;border:1px solid #366171;padding:15px;border-radius:10px;display:grid;gap:9px}
+.simple-estimate-figures span{font-size:12px;color:#add2d8}.simple-estimate-figures strong{font-size:23px;color:#e8fafa}
+.simple-estimate-lines{margin:0 0 17px;border-top:1px solid #365566}
+.simple-estimate-lines>div{display:flex;justify-content:space-between;align-items:center;gap:15px;padding:12px 8px;border-bottom:1px solid #315364;font-size:12px;color:#c5e0e5}
+.simple-estimate-lines b{white-space:nowrap;color:#f5fbfb}
+@media(max-width:700px){.simple-estimate-figures{grid-template-columns:1fr}.zone-edit-panel{flex-direction:column;align-items:stretch}}
+/* Quiet Starlink-inspired contour-field; deliberately behind all interactive components. */
+.app-shell{position:relative;isolation:isolate;background:radial-gradient(ellipse at 86% 8%,#103547 0,transparent 46%),#091622}
+.app-shell::before{content:'';position:fixed;z-index:-1;pointer-events:none;top:-25vh;right:-20vw;width:85vw;height:100vh;opacity:.5;
+ background:repeating-radial-gradient(ellipse 52% 43% at 62% 44%,transparent 0 14px,#2ca9b119 15px,#2ca9b119 16px,transparent 18px 29px);
+ border-radius:45% 60% 48% 65%;transform:rotate(-18deg);animation:emprises-ambient 26s ease-in-out infinite alternate}
+@keyframes emprises-ambient{0%{transform:translateY(-5vh) rotate(-17deg) scale(1)}100%{transform:translateY(12vh) rotate(-9deg) scale(1.09)}}
+.content{position:relative;z-index:0}.panel{backdrop-filter:blur(8px);background:#102735f2}
+@media(prefers-reduced-motion:reduce){.app-shell::before{animation:none}}
