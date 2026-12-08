@@ -27,6 +27,7 @@ const ring = (radius: number) => path(Array.from({length: 24}, (_, i) => {
  const angle = i * Math.PI / 12
  return [radius * Math.cos(angle), radius * Math.sin(angle)]
 }), true)
+const boucheACle:TopoShape={paths:[ring(.25),path([[-.5,0],[.5,0]]),path([[0,-.063],[0,.063]])]}
 const valve = path([[-.5,-.32],[.5,.32],[.5,-.32],[-.5,.32]], true)
 // Centre géométrique de la section du fût et de la branche pour ce symbole de départ.
 const teeCentreY = (.26*.33*(.13+.33/2)) / (.26+.26*.33)
@@ -131,7 +132,7 @@ const nuwa = [
  ['T12Z','Emprise batiment','Bati.syl','BATIMENT','BAT_EMPR','line',''],
  ['T13Z','Regard EU','GU03','Eaux Usees','EU_REG','point','EU_REG'],
  ['T14Z','Regard EP','GW05','Eau Pluviale','EP_REG','point','EP_REG'],
- ['T15Z','Bouche a cle Eau potable','a010','Eau Potable','AEP_VAN','point',''],
+ ['T15Z','Bouche à clé','a010','Eau Potable','AEP_VAN','point',''],
  ['T16Z','Poteau EDF','E004','EDF','ELE_POT','point','ELE_POT'],
  ['T17Z','Poteau Telecom','P001','PTT','ELE_POT','point',''],
  ['T18Z','Chambre Telecom','GD01','PTT','TEL_BOR','point',''],
@@ -155,7 +156,7 @@ for(const [key,label,asset,layer,template,geometry,alias] of nuwa){
   if(equivalent)equivalent.covadis=covadis
  }
  const family=key==='T25Z'?'Mobilier urbain':key==='T17Z'||key==='T18Z'?'Télécom':key==='T21Z'?'Gaz':model.family
- const shape=geometry==='point'?(key==='T18Z'?{paths:[square,path([[-.34,0],[.34,0]])]}:model.shape):undefined
+ const shape=geometry==='point'?(key==='T15Z'?boucheACle:key==='T18Z'?{paths:[square,path([[-.34,0],[.34,0]])]}:model.shape):undefined
  TOPO_CODES.push({code:key,label,family,geometry,color:model.color,layer:'TOPO_'+key,covadis,shape})
 }
 const base = new Map(TOPO_CODES.map(item => [item.code,item]))

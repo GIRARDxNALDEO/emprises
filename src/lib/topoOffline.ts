@@ -1,4 +1,5 @@
 import {drtkCoordinates} from './topoDrtk'
+import {codingFor} from './topoObjects'
 import {defaultCode,UNCODED} from './topoCodes'
 /** Persist-before-sync acquisition queue; no survey measurements are stored on GitHub.
  * IndexedDB persists on this device even when the network disconnects.
@@ -124,8 +125,10 @@ export function csvTopo(points:TopoPoint[]):string{
   const crs=CRS_OPTIONS.find(c=>c.kind==='projected'&&c.code==='EPSG:'+p.horizontal_epsg)
   const xy=crs?projectTopo(p.lon,p.lat,crs.code):null
   const surface=waterSurface(p)
-  const cad=p.coding?.definition.covadis??defaultCode(p.code)?.covadis
+  const coding=codingFor(p)
+  const cad=coding.definition.covadis??defaultCode(p.code)?.covadis
+  const ngf=p.vertical_datum==='NGF-IGN69_RAF20'&&p.geodetic_reference_verified
   const rc=drtkCoordinates(p)
-  return [p.id,p.affaire_id,p.surveyor_id,p.code,p.description,p.x_m??xy?.x,p.y_m??xy?.y,p.z_orthometric_m??p.z_ellipsoid_m,p.vertical_datum,p.lat,p.lon,p.z_orthometric_m,p.z_ellipsoid_m,p.antenna_height_m,p.antenna_ellipsoid_m,p.receiver_msl_m,p.receiver_ground_msl_m,p.geoid_sep_m,p.horizontal_epsg,p.geodetic_reference_verified,p.raf20_correction_m,p.raf20_sha256,p.hdop,p.vdop,p.pdop,p.satellites,p.captured_at,p.gnss_utc,p.h_accuracy_m,p.v_accuracy_m,p.h_spread_m,p.v_spread_m,p.observations,p.observations_retained,p.fix_quality,p.correction_age_s,p.reference_station,p.source,p.group_id,p.vertex_no,p.coding?.definition.geometry,p.coding?.definition.layer,p.coding?.dn,p.coding?.rotation,p.coding?JSON.stringify(p.coding):'',p.raw_sentence,pointLabel(p),p.water_depth_cm,surface?.ngf??surface?.ellipsoid,surface?.ngf,surface?.ellipsoid,cad?.code,cad?.asset,cad?.layer,rc?.longitude,rc?.latitude,rc?.height.toFixed(3)].map(csvCell).join(';')
+  return [p.id,p.affaire_id,p.surveyor_id,p.code,p.description,p.x_m??xy?.x,p.y_m??xy?.y,ngf?p.z_orthometric_m:null,p.vertical_datum,p.lat,p.lon,p.z_orthometric_m,p.z_ellipsoid_m,p.antenna_height_m,p.antenna_ellipsoid_m,p.receiver_msl_m,p.receiver_ground_msl_m,p.geoid_sep_m,p.horizontal_epsg,p.geodetic_reference_verified,p.raf20_correction_m,p.raf20_sha256,p.hdop,p.vdop,p.pdop,p.satellites,p.captured_at,p.gnss_utc,p.h_accuracy_m,p.v_accuracy_m,p.h_spread_m,p.v_spread_m,p.observations,p.observations_retained,p.fix_quality,p.correction_age_s,p.reference_station,p.source,p.group_id,p.vertex_no,coding.definition.geometry,coding.definition.layer,coding.dn,coding.rotation,p.coding?JSON.stringify(coding):'',p.raw_sentence,pointLabel(p),p.water_depth_cm,ngf?surface?.ngf:null,surface?.ngf,surface?.ellipsoid,cad?.code,cad?.asset,cad?.layer,rc?.longitude,rc?.latitude,rc?.height.toFixed(3)].map(csvCell).join(';')
  })].join('\r\n')
 }

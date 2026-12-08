@@ -1,7 +1,7 @@
 import {TopoActivity} from './TopoActivity'
 import {TopoLibraryEditor} from './TopoLibraryEditor'
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
-import {Cloud,CloudOff,Download,MapPin,Navigation2,Radio,RefreshCw,ShieldCheck,WifiOff,Layers3,Users,Maximize2,Minimize2,X,Check,Ruler,Camera,Crosshair,Target,ArrowUp} from 'lucide-react'
+import {Cloud,CloudOff,Download,MapPin,Navigation2,Radio,RefreshCw,ShieldCheck,WifiOff,Layers3,Users,Maximize2,Minimize2,X,ChevronLeft,ChevronRight,Ruler,Camera,Crosshair,Target,ArrowUp} from 'lucide-react'
 import {supabase} from '../lib/supabase'
 import {GEOMETRY_LABEL,parseTopoLibrary,mergeLibrary,projectLibrary,isContinuous,UNCODED,minVertices,type TopoCode,type TopoCoding} from '../lib/topoCodes'
 import {codingFor} from '../lib/topoObjects'
@@ -30,6 +30,8 @@ type EditPoint={point:TopoPoint;code:string;dn:string;rotation:string;descriptio
 type Policy={require_rtk_fixed:boolean;max_horizontal_m:number;max_vertical_m:number}
 const defaultPolicy:Policy={require_rtk_fixed:true,max_horizontal_m:.05,max_vertical_m:.1}
 const metric=(n:number|null,digits=3)=>n===null?'—':n.toLocaleString('fr-FR',{maximumFractionDigits:digits})
+const normalizeCodeSearch=(value:string)=>value.normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('fr')
+
 export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],initialProjectId,startInControl,onExit}:{affaires:FieldProject[],userId:string,adminOrgIds:string[],organizations?:FieldOrg[],initialProjectId?:string,startInControl?:boolean,onExit?:()=>void}){
  const stopSerial=useRef<null|(()=>Promise<void>)>(null)
  const watchId=useRef<number|null>(null)
@@ -84,12 +86,11 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
  })
  const [switchNotice,setSwitchNotice]=useState('')
  const [nearbyPointIds,setNearbyPointIds]=useState<string[]>([])
- const [pickedPointId,setPickedPointId]=useState('')
  const [editPoint,setEditPoint]=useState<EditPoint|null>(null)
  const [saving,setSaving]=useState(false)
  const savingRef=useRef(false)
  const syncRef=useRef(false)
- const preview=useRef<HTMLCanvasElement>(null)
+ const codeDrawer=useRef<HTMLElement>(null)
  const remoteRequest=useRef(0)
  const [view,setView]=useState<'field'|'supervision'>(startInControl?'supervision':'field')
  const [policy,setPolicy]=useState<Policy>(defaultPolicy)
@@ -101,6 +102,7 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
  const [depthInput,setDepthInput]=useState('')
  const [matricule,setMatricule]=useState('')
  const [codeSearch,setCodeSearch]=useState('')
+ const [browseFamily,setBrowseFamily]=useState<string|null>(null)
  const [lastSaved,setLastSaved]=useState<{project:string;time:number}|null>(null)
  const [cane,setCane]=useState(false)
  const [qualityRules,setQualityRules]=useState<Record<string,Policy>>({})
@@ -178,7 +180,6 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
   const byId=new Map(points.map(point=>[point.id,point]))
   return nearbyPointIds.map(id=>byId.get(id)).filter((point):point is TopoPoint=>Boolean(point))
  },[nearbyPointIds,points])
- const selectedNearbyPoint=nearbyChoices.find(point=>point.id===pickedPointId)
  const pointCount=points.length
  const latestPoint=points.reduce<TopoPoint|null>((latest,p)=>!latest||p.captured_at>latest.captured_at?p:latest,null)
  const savedHere=lastSaved?.project===affaireId?lastSaved:null
@@ -278,9 +279,6 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
   })()
   return ()=>{alive=false}
  },[orgId,offline,userId])
- useEffect(()=>{
-  if(panel==='codes'&&preview.current)drawTopoSymbol(preview.current,currentCoding,true,groupVertex-1)
- })
  useEffect(()=>{
   const media=window.matchMedia('(max-width: 1180px)')
   const resize=(event:MediaQueryListEvent)=>{if(view==='field')setFullScreen(event.matches)}
@@ -521,7 +519,6 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
   if(nearby.length<2){inspect(point);return}
   setEditPoint(null)
   setNearbyPointIds(nearby.map(candidate=>candidate.id))
-  setPickedPointId('')
   setPanel('point-picker')
  }
  async function recode(event:React.FormEvent){
@@ -722,6 +719,7 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
  }
  function showPanel(next:typeof panel){
   setEditPoint(null);setPanel(panel===next?null:next)
+  if(next==='codes'){setBrowseFamily(null);setCodeSearch('')}
  }
  function enterField(){
   setView('field');setFullScreen(window.matchMedia('(max-width: 1180px)').matches)
@@ -748,6 +746,8 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
  function exportControls(){
   return <>
    <p className="hint">Projection du chantier · {crs}</p>
+   {points.some(p=>p.vertical_datum==='ELLIPSOID_ONLY'&&p.z_ellipsoid_m!==null)&&
+    <p className="hint">Dans le CSV, Z reste vide pour les points sans altitude NGF. Leur hauteur ellipsoïdale est dans une colonne dédiée.</p>}
    <label className="topo-confirm-datum"><input type="checkbox" checked={withNgf} onChange={e=>setWithNgf(e.target.checked)}/> DXF 3D · altitudes NGF vérifiées</label>
    <details className="topo-cad-layers"><summary>Calques DXF</summary>
     {CAD_LAYERS.map(([key,label])=><label key={key} className="topo-confirm-datum"><input type="checkbox" checked={cadLayers.includes(key)}
@@ -820,31 +820,38 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
      <div><dt>Satellites</dt><dd>{lastFix?.satellites??'—'}</dd></div><div><dt>Fix</dt><dd>{shownQuality.label}</dd></div></dl>
      <label>Matricule<input maxLength={32} placeholder="Automatique" value={matricule} disabled={saving} onChange={e=>setMatricule(e.target.value)}/></label>
     </section>}
-    {panel&&<section className="topo-drawer" aria-label={{codes:'Codification',gnss:'Connexion antenne',sync:'Synchronisation et exports',layers:'Couches',stake:'Implantation',photos:'Photos terrain','point-picker':'Points superposés'}[panel]}>
+    {panel&&<section ref={panel==='codes'?codeDrawer:undefined} className="topo-drawer" aria-label={{codes:'Codification',gnss:'Connexion antenne',sync:'Synchronisation et exports',layers:'Couches',stake:'Implantation',photos:'Photos terrain','point-picker':'Points superposés'}[panel]}>
      <div className="topo-drawer-head"><h3>{{codes:'Autoshape et codification',gnss:'Connexion antenne',sync:'Synchronisation et exports',layers:'Couches',stake:'Implantation',photos:'Photos terrain','point-picker':'Points superposés'}[panel]}</h3>
       <button className="ghost" aria-label="Fermer le panneau" onClick={()=>setPanel(null)}><X size={18}/></button></div>
      {panel==='point-picker'&&<>
-      <label>Point à ouvrir<select value={pickedPointId} onChange={event=>setPickedPointId(event.target.value)}>
+      <label>Point à ouvrir<select value="" onChange={event=>{
+       const point=nearbyChoices.find(candidate=>candidate.id===event.target.value)
+       if(point)inspect(point)
+      }}>
        <option value="">Choisir parmi les points proches</option>
        {nearbyChoices.map(point=>
         <option key={point.id} value={point.id}>{pointLabel(point)} · {point.code} · {new Date(point.captured_at).toLocaleString('fr-FR')}{point.vertex_no?' · sommet '+point.vertex_no:''}</option>
        )}
       </select></label>
-      <button disabled={!selectedNearbyPoint} onClick={()=>{if(selectedNearbyPoint)inspect(selectedNearbyPoint)}}>Ouvrir la fiche du point</button>
      </>}
      {panel==='codes'&&<>
-      <label>Rechercher un code ou un symbole<input type="search" value={codeSearch} disabled={!!openGroup} onChange={e=>setCodeSearch(e.target.value)} placeholder="Candélabre, regard, fond…"/></label>
-      {codeSearch.trim()&&!openGroup&&<div className="topo-code-results">
-       {codes.filter(c=>[c.code,c.label,c.family].some(v=>v.toLocaleLowerCase('fr').includes(codeSearch.trim().toLocaleLowerCase('fr')))).slice(0,20).map(c=><button type="button" className="ghost" key={c.code} onClick={()=>{chooseCode(c);setCodeSearch('')}}>{c.label} · {c.code}</button>)}
-      </div>}
-      <div className="topo-families">{families.map(f=><button type="button" disabled={Boolean(openGroup)} className={selectedCode.family===f?'active':'ghost'} key={f}
-       onClick={()=>{const first=codes.find(c=>c.family===f);if(first)chooseCode(first)}}>{f}</button>)}</div>
-      <div className="topo-code-summary">
-       <canvas ref={preview} width={110} height={110} aria-hidden="true"/>
-       <label>Objet relevé<select disabled={Boolean(openGroup)} value={selectedCode.code} onChange={e=>{const next=codes.find(c=>c.code===e.target.value);if(next)chooseCode(next)}}>
-        {openGroup?<option value={selectedCode.code}>{selectedCode.label}</option>:codes.filter(c=>c.family===selectedCode.family).map(c=><option key={c.code} value={c.code}>{c.label} · {GEOMETRY_LABEL[c.geometry]}</option>)}
-       </select></label>
-      </div>
+      {!openGroup&&<>
+       {browseFamily?<button type="button" className="ghost topo-code-back" onClick={()=>{setBrowseFamily(null);codeDrawer.current?.scrollTo(0,0)}}><ChevronLeft size={17}/> Catégories · {browseFamily}</button>:
+        <label className="topo-code-search">Rechercher un symbole<input type="search" value={codeSearch} onChange={e=>setCodeSearch(e.target.value)} placeholder="Candélabre, regard, fond…"/></label>}
+       {browseFamily||codeSearch.trim()?<div className="topo-code-options">
+        {codes.filter(item=>browseFamily?item.family===browseFamily:
+         normalizeCodeSearch([item.code,item.label,item.family].join(' ')).includes(normalizeCodeSearch(codeSearch.trim())))
+         .map(item=><button type="button" className="ghost" key={item.code}
+          onClick={()=>{chooseCode(item);setCodeSearch('');setBrowseFamily(null);setPanel(null)}}>
+          <canvas width={48} height={48} aria-hidden="true" ref={canvas=>{if(canvas)drawTopoSymbol(canvas,{definition:item,dn:null,rotation:0},true)}}/>
+          <span>{item.label}<small>{GEOMETRY_LABEL[item.geometry]} · {item.code}</small></span><ChevronRight size={16}/>
+         </button>)}
+       </div>:<div className="topo-code-categories">
+        {families.map(f=><button type="button" className="ghost" key={f} onClick={()=>{setBrowseFamily(f);codeDrawer.current?.scrollTo(0,0)}}>{f}<ChevronRight size={16}/></button>)}
+       </div>}
+      </>}
+      {!browseFamily&&!codeSearch.trim()&&<details className="topo-code-settings" open={openGroup?true:undefined}>
+       <summary>Réglages · {selectedCode.label}</summary>
       {geometry==='pair'&&<div className="topo-shot-progress" aria-label="Ancrages à lever">{[1,2].map(n=><span key={n} className={n<groupVertex?'captured':n===groupVertex?'next':''}>Point {n} · {n<groupVertex?'levé':'à lever'}</span>)}</div>}
       {selectedCode.shape&&geometry==='point'&&<div className="topo-form-pair">
        {selectedCode.shape.referenceDn&&<label>DN (mm)<input type="number" min="1" max="10000" step="1" value={dn} placeholder={String(selectedCode.shape.defaultDn)} onChange={e=>setDn(e.target.value)}/></label>}
@@ -852,8 +859,7 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
       </div>}
       <label>Matricule<input maxLength={32} placeholder="Automatique" value={matricule} disabled={saving} onChange={e=>setMatricule(e.target.value)}/></label>
       <label>Commentaire terrain<input value={openGroup?.description??description} disabled={Boolean(openGroup)} onChange={e=>setDescription(e.target.value)} placeholder="Profondeur, état, matériau…"/></label>
-      <p className="hint">{selectedCode.code} · {GEOMETRY_LABEL[geometry]}{geometry==='point'&&selectedCode.shape?' · insertion sur le point mesuré':''}</p>
-      <button onClick={()=>setPanel(null)}><Check size={17}/> Revenir à la carte</button>
+      </details>}
      </>}
      {panel==='gnss'&&<>
       <p className="hint" role="status">{connection}</p>
@@ -937,6 +943,9 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
     {editPoint&&<section className="topo-drawer" aria-label="Point mesuré">
      <div className="topo-drawer-head"><h3>{editPoint.point.code}</h3><button className="ghost" aria-label="Fermer le point" onClick={()=>setEditPoint(null)}><X size={18}/></button></div>
      <p>{pointLabel(editPoint.point)}{editPoint.point.water_depth_cm!=null?' · '+editPoint.point.water_depth_cm+' cm d’eau · Surface '+metric(waterSurface(editPoint.point)?.ngf??waterSurface(editPoint.point)?.ellipsoid??null)+' m':''}</p>
+     <p className="hint">{editPoint.point.z_orthometric_m!=null&&editPoint.point.geodetic_reference_verified?
+      'Altitude NGF-IGN69 · '+metric(editPoint.point.z_orthometric_m)+' m':
+      'Hauteur ellipsoïdale · '+metric(editPoint.point.z_ellipsoid_m)+' m · NGF non calculé'}</p>
      <p className="hint">H {metric(editPoint.point.h_accuracy_m)} m · V {metric(editPoint.point.v_accuracy_m)} m · {new Date(editPoint.point.captured_at).toLocaleString('fr-FR')}</p>
      {editPoint.point.code==='DRTK'&&(rc?<section className="topo-drtk">
       <strong>Coordonnées D-RTK 2 pour la radiocommande</strong>

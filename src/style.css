@@ -408,17 +408,17 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .hud-main-grid{margin-top:19px}
 /* Map controls: one coherent action bar, detailed layer options only on demand. */
 .map-workbar{display:flex;flex-direction:column;gap:13px;margin:12px 0 19px}
-.map-primary-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.map-primary-actions{position:relative;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .map-file-action{display:inline-flex!important;align-items:center;justify-content:center;flex-direction:row;gap:9px;position:relative;cursor:pointer;background:#163b49;color:#e4f7f7;border:1px solid #3b6973;padding:11px 15px;border-radius:10px;font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden}
 .map-file-action input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
 .map-primary-actions>button{padding:12px 15px;font-size:12px}
 .map-primary-actions .map-action-active{background:#1b7274}
-.map-layer-menu{position:relative;min-width:190px}
+.map-layer-menu{min-width:0}
 .map-layer-menu summary{list-style:none;display:inline-flex;align-items:center;gap:10px;justify-content:space-between;cursor:pointer;color:#d7f0f2;border:1px solid #365965;background:#123342;border-radius:10px;padding:11px 15px;font-size:12px;font-weight:700;user-select:none;min-height:43px}
 .map-layer-menu summary::-webkit-details-marker{display:none}
 .map-layer-menu[open] summary{color:#efffff;background:#17495b;border-color:#57b7b7}
 .map-layer-count{width:20px;height:20px;border-radius:999px;display:grid;place-items:center;background:#37bfb2;color:#07343d;font-weight:900;font-size:10px}
-.map-layer-panel{position:absolute;top:calc(100% + 9px);left:0;z-index:1400;width:min(365px,calc(100vw - 45px));max-height:65vh;overflow-y:auto;background:#102c3c;border:1px solid #426979;box-shadow:0 25px 55px #03131d99;border-radius:15px;padding:17px;display:grid;gap:12px}
+.map-layer-panel{position:absolute;top:calc(100% + 9px);left:0;z-index:1400;width:min(365px,100%);max-height:65vh;overflow-y:auto;background:#102c3c;border:1px solid #426979;box-shadow:0 25px 55px #03131d99;border-radius:15px;padding:17px;display:grid;gap:12px}
 .map-layer-panel h4{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:#74d7ce;margin:10px 0 0}
 .map-layer-panel h4:first-child{margin-top:0}
 .map-layer-panel>label{font-size:12px;color:#d1e8eb}
@@ -446,7 +446,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .aircraft-option:hover{background:#173e4c}
 .aircraft-option input[type=checkbox]{width:17px;height:17px;flex:0 0 17px;accent-color:#4cd2c2}
 .aircraft-option span{display:grid;gap:3px}.aircraft-option strong{font-size:12px;color:#f0f8f8}.aircraft-option small{font-size:10px;color:#91b8be}
-@media(max-width:850px){.hud-hero{padding:65px 24px 29px;min-height:300px}.hud-hero-top{left:24px;right:16px}.hud-hero h2{font-size:clamp(30px,7vw,46px)}.hud-hero-top>span{display:none}.content{padding:19px}.map-layer-panel{left:auto;right:0}}
+@media(max-width:850px){.hud-hero{padding:65px 24px 29px;min-height:300px}.hud-hero-top{left:24px;right:16px}.hud-hero h2{font-size:clamp(30px,7vw,46px)}.hud-hero-top>span{display:none}.content{padding:19px}}
 @media(max-width:480px){.hud-hero-actions button{width:100%}.map-primary-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.map-primary-actions>*{width:100%}.map-layer-menu summary{width:100%}.map-draw-actions label{flex:1}.map-draw-actions input,.map-draw-actions select{width:100%;max-width:100%}}
 @media(prefers-reduced-motion:reduce){.hud-hero-contour{animation:none}}
 
@@ -965,3 +965,15 @@ input::placeholder,textarea::placeholder{color:#648b9a}
 .topo-photo-image{position:relative;width:fit-content;max-width:100%}
 .topo-photo-image>img{display:block}
 .topo-photo-image>span{position:absolute;bottom:8px;right:8px;display:grid;max-width:90%;text-align:right;background:#06141cdc;color:white;border-radius:4px;padding:5px 8px;font-size:clamp(10px,2.4vw,14px)}
+
+
+.topo-map-stage .topo-drawer-head{position:sticky;top:-12px;z-index:2;background:#102c39;padding:4px 0;margin-top:-4px}
+.topo-code-categories,.topo-code-options{display:grid;gap:6px;margin:9px 0}
+.topo-code-categories{grid-template-columns:repeat(2,minmax(0,1fr))}
+.topo-code-categories button,.topo-code-options button{min-height:44px;min-width:0;text-align:left;justify-content:space-between;padding:6px 9px}
+.topo-code-categories button{overflow-wrap:anywhere}
+.topo-code-options button span{flex:1}
+.topo-code-options canvas{width:28px;height:28px;flex:none}
+.topo-code-options small{display:block;color:#a8c3ce;font-size:11px}
+.topo-code-settings{margin:12px 0 0}
+.topo-code-settings summary{min-height:40px;padding:8px;cursor:pointer;background:#162c3a;border-radius:8px}

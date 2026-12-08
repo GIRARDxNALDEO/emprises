@@ -3,7 +3,14 @@ import type {TopoPoint} from './topoOffline'
 
 export type TopoObject = {points:TopoPoint[]; coding:TopoCoding}
 export function codingFor(point: TopoPoint): TopoCoding {
- return point.coding ?? {definition:defaultCode(point.code) ?? {
+ const definition=defaultCode(point.code)
+ const saved=point.coding
+ // The old stock T15Z snapshot reused the valve outline and DN.
+ if(point.code==='T15Z'&&saved?.definition.label==='Bouche a cle Eau potable'&&saved.definition.shape?.referenceDn===125&&
+  JSON.stringify(saved.definition.shape.paths.map(path=>path.points))===JSON.stringify(defaultCode('AEP_VAN')?.shape?.paths.map(path=>path.points))&&definition){
+  return {...saved,definition,dn:null}
+ }
+ return saved ?? {definition:definition ?? {
   code:point.code,label:point.code,family:'Topo',geometry:point.group_id?'line':'point',
   color:'#478f99',layer:'TOPO_'+point.code.replace(/[^A-Z0-9_]/gi,'_')
  },dn:null,rotation:0}
