@@ -36,7 +36,7 @@ jobs:
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_FuA-OJQqvGgZOtEey3y2SQ_taK9ernJ
         run: |
           python -m venv "$RUNNER_TEMP/emprises-gnss"
-          "$RUNNER_TEMP/emprises-gnss/bin/python" -m pip install -r tools/gnss-bridge/requirements.txt
+          "$RUNNER_TEMP/emprises-gnss/bin/python" -m pip install -r tools/gnss-bridge/requirements.txt websockets==16.0
           "$RUNNER_TEMP/emprises-gnss/bin/python" tools/gnss-bridge/check_relay.py
           node scripts/package-gnss-bridge.mjs
       - uses: actions/upload-pages-artifact@v3
