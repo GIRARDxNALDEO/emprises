@@ -65,8 +65,11 @@ export function MissionDashboard({orgs,adminOrgIds,onOpen,onRequests,onAffaires}
  useEffect(()=>{
   let ignore=false;setFocusZones([])
   if(!focus||!supabase)return
-  supabase.rpc('get_affaire_zones_geojson',{p_affaire:focus.id}).then(({data,error})=>{
-   if(!ignore)setFocusZones(!error&&Array.isArray(data)?data as ZoneJson[]:[])
+  void Promise.all([
+   supabase.rpc('get_affaire_zones_geojson',{p_affaire:focus.id}),
+   supabase.rpc('get_affaire_flight_tracks',{p_affaire:focus.id})
+  ]).then(results=>{
+   if(!ignore)setFocusZones(results.flatMap(({data,error})=>!error&&Array.isArray(data)?data as ZoneJson[]:[]))
   })
   return()=>{ignore=true}
  },[focus?.id])
