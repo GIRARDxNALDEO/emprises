@@ -5,17 +5,27 @@ import {fixedAnchorScale,type TopoCoding} from '../lib/topoCodes'
 import {hasGeometry,topoObjects} from '../lib/topoObjects'
 import type {TopoPoint} from '../lib/topoOffline'
 import type {GnssFix} from '../lib/topoNmea'
+import type {TopoLayer,StakeTarget} from '../lib/topoLayers'
+import type {TopoPhoto} from '../lib/topoPhoto'
 
 const osm='https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
 const ign='https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/jpeg'
+const satellite='https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+const layerColors=['#ffbf3f','#29ced7','#bb8ffc','#ee796e','#71d786']
+export type TopoBase='plan'|'ortho'|'satellite'
 const start:[number,number]=[44.41,4.2]
 
-export function drawTopoSymbol(canvas:HTMLCanvasElement,coding:TopoCoding){
+export function drawTopoSymbol(canvas:HTMLCanvasElement,coding:TopoCoding,preview=false){
  const context=canvas.getContext('2d')
  if(!context)return
  const size=canvas.width,center=size/2
- const {shape,color}=coding.definition
- const extent=Math.max(.5,...(shape?.paths.flatMap(p=>p.points.map(([x,y])=>Math.hypot(x,y)))??[]))
+ const {shape,color,geometry}=coding.definition
+ const fallback:Record<typeof geometry,{points:[number,number][];closed?:boolean}[]>={
+  point:[],pair:[{points:[[-.45,-.2],[.45,.2]]}],line:[{points:[[-.5,-.35],[-.12,.31],[.49,.12]]}],
+  polygon:[{points:[[-.49,-.29],[.3,-.4],[.48,.18],[.02,.47],[-.44,.2]],closed:true}]
+ }
+ const paths=shape?.paths??(preview?fallback[geometry]:[])
+ const extent=Math.max(.5,...paths.flatMap(p=>p.points.map(([x,y])=>Math.hypot(x,y))))
  const scale=Math.min(size*.40,size*.20*fixedAnchorScale(coding))/extent
  context.clearRect(0,0,size,size)
  context.save()
@@ -23,7 +33,7 @@ export function drawTopoSymbol(canvas:HTMLCanvasElement,coding:TopoCoding){
  context.rotate(-coding.rotation*Math.PI/180)
  context.lineJoin='round'
  context.lineCap='round'
- for(const path of shape?.paths??[]){
+ for(const path of paths){
   context.beginPath()
   path.points.forEach(([x,y],i)=>i?context.lineTo(x*scale,-y*scale):context.moveTo(x*scale,-y*scale))
   if(path.closed)context.closePath()
@@ -44,14 +54,20 @@ export function drawTopoSymbol(canvas:HTMLCanvasElement,coding:TopoCoding){
  context.fill()
 }
 
-export function TopoMap({points,fix,valid,base,projectId,openGroup,recenter,onPoint}:{
- points:TopoPoint[];fix:GnssFix|null;valid:boolean;base:'plan'|'ortho';projectId:string
+export function TopoMap({points,fix,valid,base,projectId,openGroup,recenter,onPoint,overlays,photos,onPhoto,target}:{
+ points:TopoPoint[];fix:GnssFix|null;valid:boolean;base:TopoBase;projectId:string
  openGroup:string|undefined;recenter:number;onPoint:(point:TopoPoint)=>void
+ overlays:TopoLayer[];photos:TopoPhoto[];onPhoto:(photo:TopoPhoto)=>void;target:StakeTarget|null
 }){
  const host=useRef<HTMLDivElement>(null)
  const map=useRef<L.Map|null>(null)
  const pointsLayer=useRef<L.LayerGroup|null>(null)
  const positionLayer=useRef<L.LayerGroup|null>(null)
+ const overlaysLayer=useRef<L.FeatureGroup|null>(null)
+ const photoLayer=useRef<L.LayerGroup|null>(null)
+ const stakeLayer=useRef<L.LayerGroup|null>(null)
+ const onPhotoRef=useRef(onPhoto)
+ onPhotoRef.current=onPhoto
  const onPointRef=useRef(onPoint)
  const view=useRef<{center:L.LatLng;zoom:number}|null>(null)
  const centered=useRef('')
@@ -64,6 +80,9 @@ export function TopoMap({points,fix,valid,base,projectId,openGroup,recenter,onPo
   L.control.zoom({position:'topright'}).addTo(m)
   L.control.scale({position:'bottomleft',imperial:false}).addTo(m)
   map.current=m
+  overlaysLayer.current=L.featureGroup().addTo(m)
+  photoLayer.current=L.layerGroup().addTo(m)
+  stakeLayer.current=L.layerGroup().addTo(m)
   pointsLayer.current=L.layerGroup().addTo(m)
   positionLayer.current=L.layerGroup().addTo(m)
   const observer=new ResizeObserver(()=>m.invalidateSize({pan:false}))
@@ -75,6 +94,7 @@ export function TopoMap({points,fix,valid,base,projectId,openGroup,recenter,onPo
    map.current=null
    pointsLayer.current=null
    positionLayer.current=null
+   overlaysLayer.current=null;photoLayer.current=null;stakeLayer.current=null
   }
  },[])
  useEffect(()=>{
@@ -82,10 +102,55 @@ export function TopoMap({points,fix,valid,base,projectId,openGroup,recenter,onPo
   if(!m)return
   const layer=base==='ortho'
    ?L.tileLayer(ign,{attribution:'© IGN Géoplateforme',maxNativeZoom:19,maxZoom:22})
+   :base==='satellite'?L.tileLayer(satellite,{attribution:'© Esri, Maxar, Earthstar Geographics',maxNativeZoom:19,maxZoom:22})
    :L.tileLayer(osm,{attribution:'© OpenStreetMap',maxNativeZoom:19,maxZoom:22})
   layer.addTo(m)
   return ()=>{layer.remove()}
  },[base])
+
+ useEffect(()=>{
+  const layer=overlaysLayer.current,m=map.current
+  if(!layer||!m)return
+  layer.clearLayers()
+  overlays.forEach((overlay,i)=>{
+   const color=layerColors[i%layerColors.length]
+   L.geoJSON(overlay.data,{interactive:false,style:{color,weight:2,fillOpacity:.12},pointToLayer:(_,p)=>L.circleMarker(p,{radius:4,color,weight:2,fillOpacity:.5,interactive:false})}).addTo(layer)
+  })
+  const bounds=layer.getBounds()
+  if(centered.current!==projectId&&bounds.isValid()){
+   m.fitBounds(bounds,{maxZoom:19,padding:[36,36]})
+   centered.current=projectId
+  }
+ },[overlays,projectId])
+ useEffect(()=>{
+  const layer=photoLayer.current
+  if(!layer)return
+  layer.clearLayers()
+  for(const photo of photos){
+   const icon=document.createElement('span')
+   icon.className='topo-photo-pin'
+   icon.textContent=photo.heading===null?'●':'↑'
+   if(photo.heading!==null)icon.style.transform='rotate('+photo.heading+'deg)'
+   L.marker([photo.lat,photo.lon],{title:photo.filename,icon:L.divIcon({html:icon,className:'topo-photo-marker',iconSize:[30,30],iconAnchor:[15,15]})})
+    .on('click',()=>onPhotoRef.current(photo)).addTo(layer)
+  }
+ },[photos])
+ useEffect(()=>{
+  const layer=stakeLayer.current,m=map.current
+  if(!layer||!m)return
+  layer.clearLayers()
+  if(!target)return
+  const p:L.LatLngTuple=[target.lat,target.lon]
+  L.circleMarker(p,{radius:12,color:'#ffca54',weight:3,fillOpacity:.12,interactive:false}).addTo(layer)
+  L.circleMarker(p,{radius:3,color:'#ffca54',fillOpacity:1,interactive:false}).addTo(layer)
+  m.setView(p,Math.max(m.getZoom(),18))
+ },[target])
+ useEffect(()=>{
+  const layer=stakeLayer.current
+  if(!layer||!target||!fix)return
+  const line=L.polyline([[fix.lat,fix.lon],[target.lat,target.lon]],{color:'#ffca54',weight:3,dashArray:'6 5',interactive:false}).addTo(layer)
+  return ()=>{line.remove()}
+ },[target,fix])
 
  useEffect(()=>{
   const layer=pointsLayer.current,m=map.current
@@ -147,6 +212,7 @@ export function TopoMap({points,fix,valid,base,projectId,openGroup,recenter,onPo
   handledRecenter.current=recenter
   if(fix)map.current.setView([fix.lat,fix.lon],Math.max(map.current.getZoom(),19))
   else if(points.length)map.current.fitBounds(L.latLngBounds(points.map(p=>[p.lat,p.lon])).pad(.2),{maxZoom:19,padding:[42,42]})
+  else {const bounds=overlaysLayer.current?.getBounds();if(bounds?.isValid())map.current.fitBounds(bounds,{maxZoom:19,padding:[36,36]})}
  },[recenter,fix,points])
  return <div ref={host} className="topo-map" aria-label="Carte des levés topographiques"/>
 }

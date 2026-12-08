@@ -9,6 +9,7 @@ export type GnssFix={
  z_ellipsoid_m:number|null;z_orthometric_m:number|null;geoid_sep_m:number|null
  h_accuracy_m:number|null;v_accuracy_m:number|null
  fix_quality:number;satellites:number|null;hdop:number|null
+ vdop?:number|null;pdop?:number|null;correction_age_s?:number|null;reference_station?:string|null;epoch_utc?:string;
  captured_at:string;raw_sentence:string
 }
 function validChecksum(line:string){
@@ -32,31 +33,42 @@ function coordinate(raw:string,hemisphere:string,lat:boolean):number|null{
  return (deg+minutes/60)*(hemisphere==='S'||hemisphere==='W'?-1:1)
 }
 export class NmeaDecoder{
- private gst:{h:number|null,v:number|null,time:number}|null=null
+ private gst:{h:number|null,v:number|null,time:number,epoch:string}|null=null
+ private gsa:{v:number|null,p:number|null,time:number}|null=null
  private previous:GnssFix|null=null
  parse(sentence:string):GnssFix|null{
   const raw=sentence.trim()
   if(raw.length<10||raw.length>512||!validChecksum(raw))return null
   const p=raw.slice(1).split('*')[0].split(',')
   const type=p[0].slice(-3).toUpperCase()
+  if(type==='GSA'){
+   if(p.length>=18&&p[2]==='3')this.gsa={p:numeric(p[15]),v:numeric(p[17]),time:Date.now()}
+   return null
+  }
   if(type==='GST'){
    // $GNGST,time,rms,semi-major,semi-minor,orientation,sigma_lat,sigma_lon,sigma_alt
    const lat=numeric(p[6]),lon=numeric(p[7]),alt=numeric(p[8])
-   this.gst={h:lat!==null&&lon!==null?Math.hypot(lat,lon):null,v:alt,time:Date.now()}
-   return null
+   this.gst={h:lat!==null&&lon!==null?Math.hypot(lat,lon):null,v:alt,time:Date.now(),epoch:p[1]}
+   const previous=this.previous
+   if(!previous||Number(previous.epoch_utc)!==Number(p[1])||Date.now()-Date.parse(previous.captured_at)>4000)return null
+   const dop=this.gsa&&Date.now()-this.gsa.time<4000?this.gsa:null
+   this.previous={...previous,h_accuracy_m:this.gst.h,v_accuracy_m:this.gst.v,vdop:dop?.v??previous.vdop,pdop:dop?.p??previous.pdop}
+   return this.previous
   }
   if(type!=='GGA')return null
   const lat=coordinate(p[2],p[3],true),lon=coordinate(p[4],p[5],false)
   const quality=numeric(p[6])??0
   if(lat===null||lon===null||quality===0)return null
   const ortho=numeric(p[9]),geoid=numeric(p[11])
-  const recent=this.gst&&Date.now()-this.gst.time<4000?this.gst:null
+  const recent=this.gst&&Date.now()-this.gst.time<4000&&Number(this.gst.epoch)===Number(p[1])?this.gst:null
+  const dop=this.gsa&&Date.now()-this.gsa.time<4000?this.gsa:null
   const result:GnssFix={
    source:'nmea_serial',lat,lon,
    z_orthometric_m:ortho,geoid_sep_m:geoid,
    z_ellipsoid_m:ortho===null||geoid===null?null:ortho+geoid,
    h_accuracy_m:recent?.h??null,v_accuracy_m:recent?.v??null,
    fix_quality:quality,satellites:numeric(p[7]),hdop:numeric(p[8]),
+   vdop:dop?.v??null,pdop:dop?.p??null,correction_age_s:numeric(p[13]),reference_station:p[14]||null,epoch_utc:p[1],
    captured_at:new Date().toISOString(),raw_sentence:raw
   }
   this.previous=result
@@ -76,7 +88,7 @@ export function localGpsFix(position:GeolocationPosition):GnssFix{
  return {
   source:'device_gps',
   lat:position.coords.latitude,lon:position.coords.longitude,
-  z_ellipsoid_m:null,z_orthometric_m:null,geoid_sep_m:null,
+  z_ellipsoid_m:position.coords.altitude,z_orthometric_m:null,geoid_sep_m:null,
   // Browser GPS reports radius at 95% confidence; vertical accuracy not comparable to RTK GST.
   h_accuracy_m:position.coords.accuracy??null,v_accuracy_m:position.coords.altitudeAccuracy,
   fix_quality:1,satellites:null,hdop:null,

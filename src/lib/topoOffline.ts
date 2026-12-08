@@ -2,6 +2,8 @@
  * IndexedDB persists on this device even when the network disconnects.
  */
 import type {TopoCoding} from './topoCodes'
+import {CRS_OPTIONS,projectTopo} from './topoGeodesy'
+import type {PhotoDraft} from './topoPhoto'
 
 export type TopoPoint={
  id:string;affaire_id:string;surveyor_id:string;captured_at:string
@@ -9,18 +11,23 @@ export type TopoPoint={
  receiver_msl_m:number|null;horizontal_epsg:number;geodetic_reference_verified:boolean;vertical_datum:'ELLIPSOID_ONLY'|'NGF-IGN69_RAF20';raf20_correction_m:number|null;raf20_sha256:string|null
  h_accuracy_m:number|null;v_accuracy_m:number|null;fix_quality:number
  satellites:number|null;hdop:number|null;code:string;description:string
+ x_m?:number|null;y_m?:number|null;antenna_height_m?:number|null;antenna_ellipsoid_m?:number|null;receiver_ground_msl_m?:number|null
+ vdop?:number|null;pdop?:number|null;correction_age_s?:number|null;reference_station?:string|null;gnss_utc?:string|null
+ observations?:number|null;observations_retained?:number|null;h_spread_m?:number|null;v_spread_m?:number|null
  coding?:TopoCoding|null
  group_id:string|null;vertex_no:number|null;source:'nmea_serial'|'device_gps';raw_sentence:string|null
 }
 const DB='emprises-topo-field-v1'
 const STORE='unsynced'
 const CACHE='local-codes'
+const PHOTOS='photo-drafts'
 function open():Promise<IDBDatabase>{
  return new Promise((resolve,reject)=>{
-  const req=indexedDB.open(DB,1)
+  const req=indexedDB.open(DB,2)
   req.onupgradeneeded=()=>{
    const db=req.result
    if(!db.objectStoreNames.contains(STORE))db.createObjectStore(STORE,{keyPath:'id'})
+   if(!db.objectStoreNames.contains(PHOTOS))db.createObjectStore(PHOTOS,{keyPath:'row.id'})
    if(!db.objectStoreNames.contains(CACHE))db.createObjectStore(CACHE,{keyPath:'key'})
   }
   req.onsuccess=()=>resolve(req.result)
@@ -69,8 +76,19 @@ export async function removeTopoDraft(id:string):Promise<void>{await request(STO
 export async function pendingTopo():Promise<TopoPoint[]>{return request<TopoPoint[]>(STORE,'readonly',s=>s.getAll())}
 export async function saveTopoSetting<T>(key:string,value:T):Promise<void>{await request(CACHE,'readwrite',s=>s.put({key,value}))}
 export async function getTopoSetting<T>(key:string):Promise<T|null>{const row=await request<{key:string,value:T}|undefined>(CACHE,'readonly',s=>s.get(key));return row?.value??null}
+export async function savePhotoDraft(value:PhotoDraft){await request(PHOTOS,'readwrite',s=>s.put(value))}
+export async function removePhotoDraft(id:string){await request(PHOTOS,'readwrite',s=>s.delete(id))}
+export async function pendingPhotos():Promise<PhotoDraft[]>{return request(PHOTOS,'readonly',s=>s.getAll())}
+export function csvCell(value:unknown){
+ const raw=String(value??'')
+ const safe=typeof value==='string'&&/^[\s]*[=+@-]/.test(raw)?"'"+raw:raw
+ return '"'+safe.replaceAll('"','""')+'"'
+}
 export function csvTopo(points:TopoPoint[]):string{
- const head=['id','affaire_id','code','description','longitude_WGS84','latitude_WGS84','z_ellipsoid_m','z_NGF_IGN69_m','geoid_sep_receiver_m','receiver_MSL_m','horizontal_epsg','reference_verified','vertical_datum','raf20_correction_m','raf20_sha256','h_accuracy_m','v_accuracy_m','fix','satellites','hdop','date_utc','source','group_id','vertex_no','geometrie','calque_dao','DN_mm','rotation_deg','codification_json']
- const value=(s:unknown)=>{const a=String(s??'');return '"'+a.replaceAll('"','""')+'"'}
- return [head.join(';'),...points.map(p=>[p.id,p.affaire_id,p.code,p.description,p.lon,p.lat,p.z_ellipsoid_m,p.z_orthometric_m,p.geoid_sep_m,p.receiver_msl_m,p.horizontal_epsg,p.geodetic_reference_verified,p.vertical_datum,p.raf20_correction_m,p.raf20_sha256,p.h_accuracy_m,p.v_accuracy_m,p.fix_quality,p.satellites,p.hdop,p.captured_at,p.source,p.group_id,p.vertex_no,p.coding?.definition.geometry,p.coding?.definition.layer,p.coding?.dn,p.coding?.rotation,p.coding?JSON.stringify(p.coding):''].map(value).join(';'))].join('\r\n')
+ const head=['id','affaire_id','operateur_id','code','description','X_m','Y_m','Z_m','reference_Z','latitude_deg','longitude_deg','altitude_corrigee_NGF_m','hauteur_ellipsoidale_corrigee_m','hauteur_antenne_m','hauteur_ellipsoidale_antenne_m','altitude_MSL_recepteur_brute_m','altitude_MSL_point_corrigee_m','separation_geoide_recepteur_m','EPSG_XY','reference_verifiee','correction_RAF20_m','RAF20_SHA256','HDOP','VDOP','PDOP','satellites','date_utc','heure_fix_NMEA','precision_H_m','precision_V_m','dispersion_H_m','dispersion_V_m','positions','positions_retenues','qualite_fix','age_corrections_s','station_reference','source','groupe','sommet','geometrie','calque_dao','DN_mm','rotation_deg','codification_json','trame_NMEA']
+ return [head.join(';'),...points.map(p=>{
+  const crs=CRS_OPTIONS.find(c=>c.kind==='projected'&&c.code==='EPSG:'+p.horizontal_epsg)
+  const xy=crs?projectTopo(p.lon,p.lat,crs.code):null
+  return [p.id,p.affaire_id,p.surveyor_id,p.code,p.description,p.x_m??xy?.x,p.y_m??xy?.y,p.z_orthometric_m??p.z_ellipsoid_m,p.vertical_datum,p.lat,p.lon,p.z_orthometric_m,p.z_ellipsoid_m,p.antenna_height_m,p.antenna_ellipsoid_m,p.receiver_msl_m,p.receiver_ground_msl_m,p.geoid_sep_m,p.horizontal_epsg,p.geodetic_reference_verified,p.raf20_correction_m,p.raf20_sha256,p.hdop,p.vdop,p.pdop,p.satellites,p.captured_at,p.gnss_utc,p.h_accuracy_m,p.v_accuracy_m,p.h_spread_m,p.v_spread_m,p.observations,p.observations_retained,p.fix_quality,p.correction_age_s,p.reference_station,p.source,p.group_id,p.vertex_no,p.coding?.definition.geometry,p.coding?.definition.layer,p.coding?.dn,p.coding?.rotation,p.coding?JSON.stringify(p.coding):'',p.raw_sentence].map(csvCell).join(';')
+ })].join('\r\n')
 }

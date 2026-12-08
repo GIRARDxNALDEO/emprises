@@ -4,7 +4,7 @@
  * with WGS84 at survey-grade precision without a transformation/epoch.
  * CC42..CC50 projection parameters are defined by the EPSG Lambert CC family.
  * Official vertical conversion grid RAF20 is sampled bilinearly from its .tac text;
- * grid is user-supplied, never fabricated, and referenced by name and SHA-256.
+ * the integrated grid is verified by SHA-256.
  */
 export type HorizontalCrs='EPSG:4326'|'EPSG:2154'|'EPSG:9794'|'EPSG:3942'|'EPSG:3943'|'EPSG:3944'|'EPSG:3945'|'EPSG:3946'|'EPSG:3947'|'EPSG:3948'|'EPSG:3949'|'EPSG:3950'|'EPSG:9842'|'EPSG:9843'|'EPSG:9844'|'EPSG:9845'|'EPSG:9846'|'EPSG:9847'|'EPSG:9848'|'EPSG:9849'|'EPSG:9850'
 export type CrsOption={code:HorizontalCrs,label:string,datum:'WGS84'|'RGF93v1'|'RGF93v2b',kind:'geographic'|'projected'}
@@ -83,4 +83,14 @@ export function altitudeNgf(hEllipsoid:number|null,raf20:RafGrid|null,lon:number
 export async function fileSha256(data:ArrayBuffer):Promise<string>{
  const digest=await crypto.subtle.digest('SHA-256',data)
  return [...new Uint8Array(digest)].map(n=>n.toString(16).padStart(2,'0')).join('')
+}
+
+export const RAF20_SHA256='4196c68d1a5789c04f2ee104417462bcd5c3c70d83c9a64ca68467424e8c38ea'
+export async function loadBuiltInRaf20(signal:AbortSignal){
+ const response=await fetch(import.meta.env.BASE_URL+'RAF20.tac',{signal})
+ if(!response.ok)throw Error('Grille RAF20 intégrée indisponible')
+ const bytes=await response.arrayBuffer()
+ const hash=await fileSha256(bytes)
+ if(hash!==RAF20_SHA256)throw Error('Empreinte de la grille RAF20 invalide')
+ return parseRaf20Tac(new TextDecoder().decode(bytes),'RAF20.tac',hash)
 }

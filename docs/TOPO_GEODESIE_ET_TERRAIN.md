@@ -1,7 +1,7 @@
-# EMPRISES TOPO — géodésie et contrôle de terrain (V0.1)
+# EMPRISES TOPO — géodésie et contrôle de terrain
 
 ## Référentiels — ne jamais les confondre
-- Mesures source : trames NMEA GGA/GST. La réalisation et l'époque du récepteur GNSS doivent être vérifiées.
+- Mesures source : trames NMEA GGA, GST et GSA. La réalisation et l'époque du récepteur GNSS doivent être vérifiées.
 - EPSG:4326 = WGS84 ; EPSG:2154 = RGF93 v1 / Lambert-93 ; EPSG:9794 = RGF93 v2b / Lambert-93.
 - EPSG:3942–3950 = RGF93 v1 / CC42–CC50 ; EPSG:9842–9850 = RGF93 v2b / CC42–CC50.
 - Les formules Lambert ne remplacent pas une transformation géodésique WGS84 vers RGF93v2b. Validation sur repères connus obligatoire avant usage topographique contractuel.
@@ -9,7 +9,7 @@
 - RAF20 (RGF93v2b vers NGF-IGN69) : H = h - N_RAF20. Jamais de conversion sans vraie grille et sans confirmation de la réalisation GNSS.
 
 ## Grille officielle RAF20
-- Télécharger la grille .tac depuis https://geodesie.ign.fr/grilles-de-conversion et la charger dans l'onglet EMPRISES TOPO.
+- La grille officielle est intégrée à Emprises TOPO. Les appareils utilisent la même version.
 - En-tête : longitude min, max ; latitude min, max ; pas longitude, pas latitude.
 - Les données sont une succession de couples (correction en mètre, qualité) du nord-ouest vers le sud-est. Les retours à la ligne sont ARBITRAIRES, ce ne sont pas des rangées raster.
 - Le code qualité 99 indique une cellule non exploitable. Le logiciel refuse d'interpoler lorsqu'une des quatre cellules voisines est invalide.
@@ -35,13 +35,13 @@
 - KML LineString pour les vols linéaires, sans contingence dans la radiocommande ; couloir et bande indicative sur l'export Préfecture.
 - Stockage des lignes dans la table PostGIS flight_tracks (migration 015).
 - Module EMPRISES TOPO : codification métier, deux angles liés pour chambre télécom, réception NMEA/GST, validation de précision, queue locale, supervision et synchronisation (migration 016).
-- EPSG horizontal, import manuel de RAF20.tac, correction bilinéaire, traçabilité et export CSV.
+- Projection horizontale, RAF20 intégrée, hauteur d’antenne, correction bilinéaire, traçabilité et export CSV.
 - Le viewer LAS/LAZ avec mesure et coupe demeure à concevoir et N'EST PAS inclus dans cette préversion.
-- Les migrations 015 et 016 doivent être appliquées manuellement dans Supabase, elles ne sont pas exécutées automatiquement par GitHub Pages.
+- Les migrations Supabase sont déployées séparément de GitHub Pages.
 
 ## Tablette terrain, bibliothèque et DAO
 
-Depuis **TOPO → Terrain**, la barre basse affiche le code de l’objet et la commande de levé. Le badge GNSS ouvre les seuils et paramètres du récepteur. Les boutons sur la carte changent le fond ou recentrent la vue. L’icône réseau ouvre la synchronisation et les exports.
+Depuis **TOPO → Terrain**, la barre basse affiche le code de l’objet et la commande de levé. Le badge GNSS ouvre les seuils et paramètres du récepteur. Les boutons sur la carte ouvrent les couches, l’implantation et les photos, ou recentrent la vue. L’icône réseau ouvre la synchronisation et les exports.
 
 | Géométrie | Saisie terrain |
 | --- | --- |
@@ -59,3 +59,23 @@ Les formes livrées sont des exemples modifiables. L’import par un administrat
 Le **DXF ZWCAD** contient un calque de points mesurés, les blocs et polylignes sur leurs calques métier et les largeurs de mur annotées. Le plan est en mètres dans la projection choisie. Pour le DXF 3D, chaque mesure doit avoir une altitude NGF vérifiée. Le contour reconstruit d’une chambre télécom reste en 2D et ses deux angles mesurés figurent dans le calque de points en 3D. Le CSV conserve les coordonnées et la provenance verticale des acquisitions.
 
 La synchronisation des nouveaux codes, la bibliothèque partagée et la correction des codes synchronisés requièrent `202612080017_topo_coding.sql` dans Supabase, après la création du module TOPO par la migration 016.
+
+## Carnet terrain et réglages par chantier
+
+Sur tablette, le carnet s’ouvre en plein écran. Le symbole de l’objet en cours reste à côté du bouton de levé. Le volet des outils redimensionne la carte en largeur sur tablette et en hauteur sur téléphone. Le bouton **Couches** filtre les levés, photos et calques de référence. Le plan OpenStreetMap, l’imagerie satellite et l’orthophoto IGN sont des fonds alternatifs.
+
+Dans **Contrôle**, l’administrateur peut créer un chantier TOPO ou paramétrer une affaire existante. Il fixe le CRS métrique, le rattachement RGF93 v2b, la hauteur d’antenne par défaut, le protocole de mesure et la tolérance d’implantation. Après affectation du responsable, celui-ci attribue des accès terrain aux membres actifs de l’organisation. Dans le carnet, chaque opérateur peut corriger la hauteur réelle de sa canne et connecter son récepteur. Les réglages du chantier restent réservés aux administrateurs.
+
+**RAF20 et Z.** La grille version IGN fournie est intégrée à la compilation et contrôlée par empreinte SHA-256. La correction verticale est calculée par interpolation bilinéaire. Le carnet soustrait d’abord la hauteur d’antenne à la hauteur ellipsoïdale du récepteur, puis soustrait la valeur RAF20 pour produire l’altitude du point en NGF-IGN69, si le rattachement est confirmé. La cote MSL transmise par le récepteur est conservée à part, brute et corrigée de la hauteur d’antenne. Lorsque le rattachement n’est pas confirmé, le Z du CSV est la hauteur ellipsoïdale corrigée et la colonne NGF reste vide. L’antenne doit transmettre la hauteur de son point de référence : désactiver dans son propre contrôleur la correction de canne lorsque celle-ci est déjà saisie dans Emprises.
+
+**Acquisition prolongée.** Le nombre de positions (5 à 120) et leur intervalle minimal sont définis par chantier. Chaque époque doit satisfaire les seuils GNSS. Le carnet détecte les valeurs aberrantes en plan et en hauteur au moyen de la médiane et de la déviation absolue médiane. Il moyenne les positions retenues et conserve l’effectif, la dispersion horizontale et verticale et une estimation conservatrice fondée sur le maximum de la dispersion et des précisions du récepteur. Une série trop dispersée est refusée. La dispersion mesure la répétabilité de la série. L’exactitude absolue dépend aussi du rattachement, du matériel et des conditions de mesure.
+
+**Imports.** Les couches sont consultables en lecture seule et filtrables individuellement. Les SHP nécessitent leur .prj, et leur .dbf peut être ajouté. Les GeoPackages vectoriels sont répartis par table. Le DXF ASCII est réparti par calques et transformé à partir du CRS source déclaré. Il prend en charge les points, blocs, lignes, polylignes, arcs et cercles. Les rasters GeoPackage et les entités CAO complexes comme les hachures ne sont pas rasterisés.
+
+**Implantation.** Importer un TXT (X;Y;Z ou nom;X;Y;Z, Z facultatif) ou un DXF contenant des points ou blocs dans le CRS du chantier. Choisir la cible. La flèche est orientée selon la boussole si disponible et par rapport au nord sinon. À courte distance, un point mobile matérialise l’écart dans le réticule. L’écart vertical est calculé si le Z cible est déclaré en NGF et que le point courant dispose d’une altitude NGF corrigée. Les contrôles enregistrés sur l’appareil s’exportent au CSV.
+
+**Photos.** Les originaux et leurs métadonnées s’exportent dans un ZIP. L’application utilise les coordonnées EXIF si présentes, sinon la position GNSS ou tablette récente. La direction est issue de l’EXIF référencé au nord vrai ou de la boussole du terminal. Les clichés sont mis en file locale avant leur envoi dans le stockage privé du chantier.
+
+**Traçabilité.** Les nouvelles mesures conservent X/Y, Z et sa référence, hauteur d’antenne, hauteurs et altitudes disponibles, satellites, HDOP/VDOP/PDOP, précision H/V, sources, horodatage et trame. Les DOP proviennent des trames GGA/GSA et les précisions métriques du GST correspondant à la même époque. Les mesures historiques gardent leurs cotes et peuvent comporter des champs vides.
+
+Source de la grille intégrée : [IGN – grilles de conversion altimétrique](https://geodesie.ign.fr/grilles-de-conversion).

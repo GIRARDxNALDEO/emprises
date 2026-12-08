@@ -1,25 +1,31 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
-import {Cloud,CloudOff,Download,MapPin,Navigation2,Radio,RefreshCw,ShieldCheck,WifiOff,Layers3,Users,Maximize2,Minimize2,Settings2,X,Check,Ruler} from 'lucide-react'
+import {Cloud,CloudOff,Download,MapPin,Navigation2,Radio,RefreshCw,ShieldCheck,WifiOff,Layers3,Users,Maximize2,Minimize2,X,Check,Ruler,Camera,Crosshair,Target,ArrowUp} from 'lucide-react'
 import {supabase} from '../lib/supabase'
 import {GEOMETRY_LABEL,parseTopoLibrary,mergeLibrary,isContinuous,minVertices,type TopoCode,type TopoCoding} from '../lib/topoCodes'
 import {codingFor} from '../lib/topoObjects'
-import {drawTopoSymbol,TopoMap} from './TopoMap'
+import {drawTopoSymbol,TopoMap,type TopoBase} from './TopoMap'
+import {TopoProjectAdmin,type FieldOrg,type FieldProject} from './TopoProjectAdmin'
+import {useTopoProject} from './useTopoProject'
+import {useTopoHeading} from './useTopoHeading'
+import {pointHeights,projectDefaults,qualityFix,reduceObservations} from '../lib/topoMeasurement'
+import type {StakeTarget} from '../lib/topoLayers'
+import {csvStake,stakeDelta,type StakeCheck} from '../lib/topoStake'
+import {downloadTopoPhoto,makePhoto,photoArchive,uploadTopoPhoto,type PhotoDraft,type TopoPhoto} from '../lib/topoPhoto'
 import {type GnssFix,localGpsFix,qualityLabel} from '../lib/topoNmea'
 import {connectTopoSerial,serialAvailable} from '../lib/topoSerial'
-import {type TopoPoint,type OpenTopoGroup,csvTopo,getTopoSetting,pendingTopo,removeTopoDraft,saveTopoDraft,saveTopoSetting,updateTopoGroup} from '../lib/topoOffline'
-import {CRS_OPTIONS,type HorizontalCrs,projectTopo,parseRaf20Tac,raf20At,altitudeNgf,fileSha256,type RafGrid} from '../lib/topoGeodesy'
+import {type TopoPoint,type OpenTopoGroup,csvTopo,getTopoSetting,pendingTopo,removeTopoDraft,saveTopoDraft,saveTopoSetting,updateTopoGroup,pendingPhotos,removePhotoDraft,savePhotoDraft} from '../lib/topoOffline'
+import {projectTopo,loadBuiltInRaf20,type RafGrid} from '../lib/topoGeodesy'
 import {downloadText} from '../lib/exports'
 
-type Affaire={id:string;reference:string;title:string;commune:string;organization_id:string;status:string}
 type Operator={id:string;label:string}
 type EditPoint={point:TopoPoint;code:string;dn:string;rotation:string;description:string}
 type Policy={require_rtk_fixed:boolean;max_horizontal_m:number;max_vertical_m:number}
 const defaultPolicy:Policy={require_rtk_fixed:true,max_horizontal_m:.05,max_vertical_m:.1}
 const metric=(n:number|null,digits=3)=>n===null?'—':n.toLocaleString('fr-FR',{maximumFractionDigits:digits})
-export function TopoWorkspace({affaires,userId,adminOrgIds}:{affaires:Affaire[],userId:string,adminOrgIds:string[]}){
+export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[]}:{affaires:FieldProject[],userId:string,adminOrgIds:string[],organizations?:FieldOrg[]}){
  const stopSerial=useRef<null|(()=>Promise<void>)>(null)
  const watchId=useRef<number|null>(null)
- const [projects,setProjects]=useState<Affaire[]>(affaires)
+ const [projects,setProjects]=useState<FieldProject[]>(affaires)
  const [affaireId,setAffaireId]=useState('')
  const [offline,setOffline]=useState(!navigator.onLine)
  const [pending,setPending]=useState<TopoPoint[]>([])
@@ -38,9 +44,27 @@ export function TopoWorkspace({affaires,userId,adminOrgIds}:{affaires:Affaire[],
  const [library,setLibrary]=useState<{org:string;codes:TopoCode[]}|null>(null)
  const [libraryMessage,setLibraryMessage]=useState('')
  const [libraryBusy,setLibraryBusy]=useState(false)
- const [panel,setPanel]=useState<'codes'|'gnss'|'sync'|null>(null)
- const [fullScreen,setFullScreen]=useState(false)
- const [base,setBase]=useState<'plan'|'ortho'>('plan')
+ const [panel,setPanel]=useState<'codes'|'gnss'|'sync'|'layers'|'stake'|'photos'|null>(null)
+ const [revision,setRevision]=useState(0)
+ const requestedProject=useRef('')
+ const [antennaOverride,setAntennaOverride]=useState<{project:string;height:string}|null>(null)
+ const [hidden,setHidden]=useState<Record<string,boolean>>({})
+ const [targets,setTargets]=useState<StakeTarget[]>([])
+ const [targetId,setTargetId]=useState('')
+ const [stakeLog,setStakeLog]=useState<StakeCheck[]>([])
+ const [useNgfTargets,setUseNgfTargets]=useState(false)
+ const [photoDrafts,setPhotoDrafts]=useState<PhotoDraft[]>([])
+ const [photoSync,setPhotoSync]=useState(false)
+ const [photoError,setPhotoError]=useState('')
+ const [photoUrl,setPhotoUrl]=useState('')
+ const [progress,setProgress]=useState<{count:number;total:number}|null>(null)
+ const acquisition=useRef<{onFix:(fix:GnssFix)=>void;cancel:()=>void}|null>(null)
+ const lastFixRef=useRef<GnssFix|null>(null)
+ const {heading,requestCompass}=useTopoHeading()
+ const [photoSelected,setPhotoSelected]=useState<TopoPhoto|null>(null)
+ const photoInput=useRef<HTMLInputElement|null>(null)
+ const [fullScreen,setFullScreen]=useState(()=>window.matchMedia('(max-width: 1180px)').matches)
+ const [base,setBase]=useState<TopoBase>('plan')
  const [recenter,setRecenter]=useState(0)
  const [editPoint,setEditPoint]=useState<EditPoint|null>(null)
  const [saving,setSaving]=useState(false)
@@ -58,14 +82,26 @@ export function TopoWorkspace({affaires,userId,adminOrgIds}:{affaires:Affaire[],
  const [selectedSurveyor,setSelectedSurveyor]=useState('')
  const [ruleEdit,setRuleEdit]=useState<Policy>(defaultPolicy)
  const [syncError,setSyncError]=useState('')
- const [crs,setCrs]=useState<HorizontalCrs>('EPSG:9794')
  const [raf,setRaf]=useState<RafGrid|null>(null)
- const [datumVerified,setDatumVerified]=useState(false)
- const [rafMessage,setRafMessage]=useState('Grille RAF20 non chargée sur cet appareil')
+ const [rafMessage,setRafMessage]=useState('Chargement de la grille RAF20 intégrée…')
  const [freshness,setFreshness]=useState(0)
  const active=projects.find(a=>a.id===affaireId)
  const isAdmin=Boolean(active&&adminOrgIds.includes(active.organization_id))
  const orgId=active?.organization_id??''
+ const canManage=isAdmin||Boolean(active?.can_manage)
+ const adminOrganizations=organizations.filter(org=>adminOrgIds.includes(org.id))
+ const projectData=useTopoProject(userId,affaireId,offline,revision)
+ const settings=projectData.config??projectDefaults
+ const crs=settings.crs
+ const datumVerified=settings.reference_verified
+ const antennaInput=antennaOverride?.project===affaireId?antennaOverride.height:String(settings.antenna_height_m)
+ const antennaHeight=antennaInput.trim()===''?NaN:Number(antennaInput)
+ const validHeight=Number.isFinite(antennaHeight)&&antennaHeight>=0&&antennaHeight<=20
+ const overlayLayers=useMemo(()=>projectData.layers.filter(l=>!hidden[l.id]),[projectData.layers,hidden])
+ const photos=useMemo(()=>[...new Map([...projectData.photos,...photoDrafts.filter(d=>d.row.affaire_id===affaireId).map(d=>d.row)].map(p=>[p.id,p])).values()],
+ [projectData.photos,photoDrafts,affaireId])
+ const photoMap=useMemo(()=>hidden.photos?[]:photos,[photos,hidden.photos])
+ const target=targets.find(item=>item.id===targetId)??null
  const groupKey='group:'+userId+':'+affaireId
  const codes=useMemo(()=>mergeLibrary(library?.org===orgId?library.codes:[]),[library,orgId])
  const families=[...new Set(codes.map(c=>c.family))]
@@ -84,40 +120,60 @@ export function TopoWorkspace({affaires,userId,adminOrgIds}:{affaires:Affaire[],
   [remote,pendingForProject,affaireId])
  const pointCount=points.length
  const liveAge=lastFix?Date.now()-new Date(lastFix.captured_at).getTime():Infinity
- const goodFix=Boolean(lastFix&&liveAge<6000&&(!policy.require_rtk_fixed||lastFix.fix_quality===4)&&
-  lastFix.h_accuracy_m!==null&&lastFix.h_accuracy_m>0&&lastFix.h_accuracy_m<=policy.max_horizontal_m&&
-  lastFix.v_accuracy_m!==null&&lastFix.v_accuracy_m>0&&lastFix.v_accuracy_m<=policy.max_vertical_m)
+ const goodFix=Boolean(lastFix&&liveAge<6000&&qualityFix(lastFix,policy))
  const available=projects.filter(a=>a.status!=='archivee'&&a.status!=='supprimee')
  const xy=lastFix?projectTopo(lastFix.lon,lastFix.lat,crs):null
- const altitude=lastFix?altitudeNgf(lastFix.z_ellipsoid_m,raf,lastFix.lon,lastFix.lat,datumVerified):null
+ const heights=lastFix&&validHeight?pointHeights(lastFix,antennaHeight,raf,datumVerified):null
+ const altitude=heights?.ngf
+ const stake=target&&lastFix&&liveAge<6000?stakeDelta(useNgfTargets?target:{...target,z:null},lastFix,crs,altitude?.altitude??null):null
+ const within=Boolean(stake&&goodFix&&stake.distance<=settings.target_tolerance_m&&
+  (lastFix?.h_accuracy_m??Infinity)<=settings.target_tolerance_m)
+ const setFix=useCallback((fix:GnssFix)=>{
+  lastFixRef.current=fix;setLastFix(fix);acquisition.current?.onFix(fix)
+ },[])
  const refreshQueue=useCallback(async()=>{try{setPending(await pendingTopo())}catch(e){setSyncError('Stockage local : '+String(e))}},[])
  useEffect(()=>{
   let alive=true
   void (async()=>{
    try{
-    const cached=await getTopoSetting<Affaire[]>('projects:'+userId)
+    const cached=await getTopoSetting<FieldProject[]>('projects:'+userId)
     if(alive&&cached?.length)setProjects(current=>current.length?current:cached)
     const selection=await getTopoSetting<string>('active:'+userId)
     if(alive&&selection)setAffaireId(selection)
-    const lastCrs=await getTopoSetting<HorizontalCrs>('crs:'+userId)
-    if(alive&&lastCrs)setCrs(lastCrs)
-    const grid=await getTopoSetting<RafGrid>('raf20:'+userId)
-    if(alive&&grid){setRaf({...grid,values:new Float32Array(grid.values)});setRafMessage('RAF20 chargée depuis le stockage hors ligne')}
     if(alive)await refreshQueue()
    }catch(e){if(alive)setMessage('Mode hors ligne indisponible : '+String(e))}
   })()
   return()=>{alive=false}
  },[userId,refreshQueue])
  useEffect(()=>{
-  if(!affaires.length)return
-  setProjects(affaires);void saveTopoSetting('projects:'+userId,affaires).catch(()=>{})
- },[affaires,userId])
+  let alive=true
+  if(!offline&&supabase)void supabase.rpc('topo_project_list').then(({data,error})=>{
+   if(!alive)return
+   if(error){setMessage('Liste des chantiers : '+error.message);return}
+   setProjects(data??[])
+   if(requestedProject.current){setAffaireId(requestedProject.current);requestedProject.current=''}
+   void saveTopoSetting('projects:'+userId,data??[]).catch(()=>{})
+  })
+  return()=>{alive=false}
+ },[userId,offline,revision])
  useEffect(()=>{
-  if(!available.length||available.some(project=>project.id===affaireId))return
-  setAffaireId(available[0].id)
+  const controller=new AbortController()
+  void loadBuiltInRaf20(controller.signal).then(grid=>{
+   setRaf(grid);setRafMessage('RAF20 IGN intégrée · '+grid.nx+' × '+grid.ny)
+  }).catch(e=>{if(!controller.signal.aborted)setRafMessage(String(e))})
+  return()=>controller.abort()
+ },[])
+ useEffect(()=>{
+  let active=true
+  setTargets([]);setTargetId('');setStakeLog([]);setPhotoSelected(null);setHidden({});setUseNgfTargets(false)
+  if(affaireId)void getTopoSetting<StakeCheck[]>('stake:'+userId+':'+affaireId).then(data=>{if(active)setStakeLog(data??[])}).catch(()=>{})
+  return()=>{active=false;acquisition.current?.cancel()}
+ },[affaireId,userId])
+ useEffect(()=>{
+  if(available.some(project=>project.id===affaireId))return
+  setAffaireId(available[0]?.id??'')
  },[affaireId,available])
  useEffect(()=>{if(affaireId)void saveTopoSetting('active:'+userId,affaireId).catch(()=>{})},[affaireId,userId])
- useEffect(()=>{void saveTopoSetting('crs:'+userId,crs).catch(()=>{})},[crs,userId])
  useEffect(()=>{
   const online=()=>{setOffline(false);setSyncError('');void refreshQueue()}
   const offlineEvent=()=>setOffline(true)
@@ -158,7 +214,7 @@ export function TopoWorkspace({affaires,userId,adminOrgIds}:{affaires:Affaire[],
   return ()=>{alive=false}
  },[orgId,offline,userId])
  useEffect(()=>{
-  if(panel==='codes'&&preview.current)drawTopoSymbol(preview.current,currentCoding)
+  if(panel==='codes'&&preview.current)drawTopoSymbol(preview.current,currentCoding,true)
  })
  useEffect(()=>{
   if(!fullScreen)return
@@ -230,7 +286,7 @@ export function TopoWorkspace({affaires,userId,adminOrgIds}:{affaires:Affaire[],
   if(!serialAvailable()){setMessage('Web Serial indisponible. iOS Safari nécessite une passerelle GNSS native ou un récepteur exposant une API compatible.');return}
   try{
    await disconnect()
-   const stop=await connectTopoSerial(fix=>setLastFix(fix),setConnection)
+   const stop=await connectTopoSerial(setFix,setConnection)
    stopSerial.current=stop
   }catch(e){setMessage(e instanceof Error?e.message:'Connexion série impossible')}
  }
@@ -238,13 +294,13 @@ export function TopoWorkspace({affaires,userId,adminOrgIds}:{affaires:Affaire[],
   const stop=stopSerial.current;stopSerial.current=null
   if(stop)await stop()
   if(watchId.current!==null){navigator.geolocation.clearWatch(watchId.current);watchId.current=null}
-  setLastFix(null);setConnection('Aucun récepteur connecté')
+  acquisition.current?.cancel();lastFixRef.current=null;setLastFix(null);setConnection('Aucun récepteur connecté')
  }
  useEffect(()=>()=>{void stopSerial.current?.();if(watchId.current!==null)navigator.geolocation.clearWatch(watchId.current)},[])
  async function testGps(){
   if(!navigator.geolocation){setMessage('Géolocalisation indisponible.');return}
   await disconnect()
-  watchId.current=navigator.geolocation.watchPosition(pos=>{setLastFix(localGpsFix(pos));setConnection('GPS intégré : précision non RTK')},err=>setMessage('GPS tablette : '+err.message),{enableHighAccuracy:true,maximumAge:1000,timeout:14000})
+  watchId.current=navigator.geolocation.watchPosition(pos=>{setFix(localGpsFix(pos));setConnection('GPS intégré : précision non RTK')},err=>setMessage('GPS tablette : '+err.message),{enableHighAccuracy:true,maximumAge:1000,timeout:14000})
  }
  const sync=useCallback(async()=>{
   if(!supabase||!navigator.onLine||syncRef.current||savingRef.current)return
@@ -282,34 +338,64 @@ export function TopoWorkspace({affaires,userId,adminOrgIds}:{affaires:Affaire[],
   return true
  }
  function endSave(){savingRef.current=false;setSaving(false)}
+ function collect(first:GnssFix,total:number):Promise<GnssFix[]>{
+  if(total===1)return Promise.resolve([first])
+  return new Promise((resolve,reject)=>{
+   const fixes:GnssFix[]=[]
+   const seen=new Set<string>()
+   let lastTick=-Infinity
+   const timeout=window.setTimeout(()=>finish(Error('Réception trop irrégulière. Reprendre la série.')),Math.max(30000,total*settings.min_interval_ms*4))
+   function finish(error?:Error){
+    clearTimeout(timeout);acquisition.current=null;setProgress(null)
+    if(error)reject(error);else resolve(fixes)
+   }
+   function onFix(fix:GnssFix){
+    const interval=Date.parse(fix.captured_at)
+    const epoch=fix.epoch_utc||fix.captured_at
+    if(!qualityFix(fix,policy)||fix.source!==first.source||fix.z_ellipsoid_m===null||seen.has(epoch)||interval-lastTick<settings.min_interval_ms)return
+    lastTick=interval;seen.add(epoch);fixes.push(fix);setProgress({count:fixes.length,total})
+    if(fixes.length===total)finish()
+   }
+   acquisition.current={onFix,cancel:()=>finish(Error('Acquisition annulée.'))}
+   setProgress({count:0,total})
+   onFix(first)
+  })
+ }
  async function capture(){
-  if(!active||!lastFix||!goodFix||groupLoaded!==groupKey||!validCoding(currentCoding)||!beginSave(true))return
+  if(!captureProject||!lastFix||!goodFix||!validHeight||groupLoaded!==groupKey||!validCoding(currentCoding)||!beginSave(true))return
   const group=geometry==='point'?null:openGroup?.id??crypto.randomUUID()
   const note=openGroup?.description??description.trim()
   const next=group&&(isContinuous(geometry)||groupVertex<minVertices(geometry))
    ?{id:group,next:groupVertex+1,coding:currentCoding,description:note}:null
-  const point:TopoPoint={
-   id:crypto.randomUUID(),affaire_id:affaireId,surveyor_id:userId,
-   captured_at:lastFix.captured_at,lon:lastFix.lon,lat:lastFix.lat,
-   z_ellipsoid_m:lastFix.z_ellipsoid_m,z_orthometric_m:altitude?.altitude??null,
-   geoid_sep_m:lastFix.geoid_sep_m,receiver_msl_m:lastFix.z_orthometric_m,
-   horizontal_epsg:Number(crs.split(':')[1]),
-   geodetic_reference_verified:datumVerified,
-   vertical_datum:altitude?.altitude!=null?'NGF-IGN69_RAF20':'ELLIPSOID_ONLY',
-   raf20_correction_m:altitude?.correction??null,
-   raf20_sha256:altitude?.altitude!=null?raf?.hash??null:null,
-   h_accuracy_m:lastFix.h_accuracy_m,v_accuracy_m:lastFix.v_accuracy_m,fix_quality:lastFix.fix_quality,
-   satellites:lastFix.satellites,hdop:lastFix.hdop,code:selectedCode.code,description:note,coding:currentCoding,
-   group_id:group,vertex_no:group?groupVertex:null,
-   source:lastFix.source,raw_sentence:lastFix.raw_sentence
-  }
   try{
+   const fixes=await collect(lastFix,settings.observations)
+   const {fix,retained,hSpread,vSpread}=reduceObservations(fixes,crs)
+   if(!qualityFix(fix,policy))throw Error('Dispersion de la série au-delà des seuils du chantier.')
+   const {h,ngf,receiverGround}=pointHeights(fix,antennaHeight,raf,datumVerified)
+   if(datumVerified&&ngf.altitude===null)throw Error(ngf.reason)
+   if(h===null)throw Error('Le récepteur n’a fourni aucune hauteur ellipsoïdale.')
+   const xy=projectTopo(fix.lon,fix.lat,crs)
+   const point:TopoPoint={
+    id:crypto.randomUUID(),affaire_id:affaireId,surveyor_id:userId,
+    captured_at:fix.captured_at,lon:fix.lon,lat:fix.lat,x_m:xy.x,y_m:xy.y,
+    z_ellipsoid_m:h,z_orthometric_m:ngf.altitude,antenna_height_m:antennaHeight,antenna_ellipsoid_m:fix.z_ellipsoid_m,
+    geoid_sep_m:fix.geoid_sep_m,receiver_msl_m:fix.z_orthometric_m,receiver_ground_msl_m:receiverGround,
+    horizontal_epsg:Number(crs.split(':')[1]),geodetic_reference_verified:datumVerified,
+    vertical_datum:ngf.altitude!==null?'NGF-IGN69_RAF20':'ELLIPSOID_ONLY',raf20_correction_m:ngf.correction,
+    raf20_sha256:ngf.altitude!==null?raf?.hash??null:null,
+    h_accuracy_m:fix.h_accuracy_m,v_accuracy_m:fix.v_accuracy_m,fix_quality:fix.fix_quality,
+    satellites:fix.satellites,hdop:fix.hdop,vdop:fix.vdop??null,pdop:fix.pdop??null,
+    correction_age_s:fix.correction_age_s??null,reference_station:fix.reference_station??null,gnss_utc:fix.epoch_utc??null,
+    observations:fixes.length,observations_retained:retained,h_spread_m:hSpread,v_spread_m:vSpread,
+    code:selectedCode.code,description:note,coding:currentCoding,group_id:group,vertex_no:group?groupVertex:null,
+    source:fix.source,raw_sentence:fix.raw_sentence
+   }
    await updateTopoGroup({key:groupKey,expected:openGroup,value:next},point)
    setOpenGroup(next)
    if(!next)setDescription('')
    await refreshQueue()
-   setMessage((group?'Sommet '+groupVertex:'Point')+' enregistré · '+point.code)
-  }catch(e){setMessage('Sauvegarde locale impossible : '+String(e))}
+   setMessage((group?'Sommet '+groupVertex:'Point')+' enregistré · '+point.code+(fixes.length>1?' · '+retained+'/'+fixes.length+' positions retenues':''))
+  }catch(e){setMessage(e instanceof Error?e.message:String(e))}
   finally{endSave()}
  }
  async function finishGroup(){
@@ -423,28 +509,94 @@ export function TopoWorkspace({affaires,userId,adminOrgIds}:{affaires:Affaire[],
   }catch(e){setMessage(e instanceof Error?e.message:'Erreur de sauvegarde des seuils')}
   finally{setBusy(false)}
  }
- async function loadRaf(file:File){
+ const refreshPhotos=useCallback(async()=>{
+  setPhotoDrafts((await pendingPhotos()).filter(d=>d.row.operator_id===userId))
+ },[userId])
+ useEffect(()=>{void refreshPhotos().catch(e=>setPhotoError(String(e)))},[refreshPhotos])
+ useEffect(()=>{
+  let alive=true
+  let url=''
+  setPhotoUrl('')
+  if(photoSelected){
+   const draft=photoDrafts.find(d=>d.row.id===photoSelected.id)
+   void (draft?Promise.resolve(draft.file):downloadTopoPhoto(photoSelected)).then(blob=>{
+    if(alive){url=URL.createObjectURL(blob);setPhotoUrl(url)}
+   }).catch(e=>{if(alive)setPhotoError(String(e))})
+  }
+  return()=>{alive=false;if(url)URL.revokeObjectURL(url)}
+ },[photoSelected,photoDrafts])
+ async function takePhoto(file:File){
+  if(!active?.configured||!captureProject)return
   try{
-   if(file.size>8_000_000)throw Error('Fichier RAF20 trop volumineux')
-   const data=await file.arrayBuffer()
-   const hash=await fileSha256(data)
-   const grid=parseRaf20Tac(new TextDecoder().decode(data),file.name,hash)
-   setRaf(grid);setRafMessage('RAF20 · '+grid.nx+' × '+grid.ny+' · SHA256 '+hash.slice(0,12)+'…')
-   await saveTopoSetting('raf20:'+userId,grid)
-  }catch(e){setRafMessage('Grille rejetée : '+(e instanceof Error?e.message:String(e)))}
+   const fix=lastFixRef.current
+   const location=fix&&Date.now()-Date.parse(fix.captured_at)<12000?fix:
+    await new Promise<GnssFix|null>(resolve=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>resolve(localGpsFix(p)),()=>resolve(null),{enableHighAccuracy:true,timeout:6500,maximumAge:2000}):resolve(null))
+   const draft=await makePhoto(file,affaireId,userId,location,heading)
+   await savePhotoDraft(draft)
+   await refreshPhotos()
+   setPhotoSelected(draft.row)
+   setMessage(draft.row.heading===null?'Photo localisée et enregistrée · azimut indisponible':'Photo localisée et orientée, enregistrée sur la tablette.')
+  }catch(e){setPhotoError(e instanceof Error?e.message:String(e))}
+ }
+ const refreshProjectMedia=projectData.refreshMedia
+ const syncPhotos=useCallback(async()=>{
+  if(offline||!photoDrafts.length||photoSync)return
+  setPhotoSync(true);setPhotoError('')
+  try{
+   for(const draft of photoDrafts){
+    await uploadTopoPhoto(draft)
+    await removePhotoDraft(draft.row.id)
+   }
+   refreshProjectMedia()
+  }catch(e){setPhotoError(e&&typeof e==='object'&&'message' in e?String(e.message):String(e))}
+  finally{await refreshPhotos().catch(()=>{});setPhotoSync(false)}
+ },[offline,photoDrafts,photoSync,refreshProjectMedia,refreshPhotos])
+ useEffect(()=>{
+  if(offline||photoError||photoSync||!photoDrafts.length)return
+  const timer=window.setTimeout(()=>void syncPhotos(),1800)
+  return ()=>clearTimeout(timer)
+ },[offline,photoError,photoSync,photoDrafts,syncPhotos])
+ async function exportPhotos(){
+  try{
+   const file=await photoArchive(photos,photoDrafts)
+   const url=URL.createObjectURL(file)
+   const link=document.createElement('a')
+   link.href=url;link.download='photos_'+(active?.reference??'topo')+'.zip';link.click()
+   setTimeout(()=>URL.revokeObjectURL(url),2000)
+  }catch(e){setPhotoError(String(e))}
+ }
+ async function loadTargets(file:File){
+  try{
+   const {importStakeTargets}=await import('../lib/topoLayers')
+   const parsed=await importStakeTargets(file,crs)
+   if(!parsed.length)throw Error('Aucun POINT ou bloc d’implantation dans le fichier.')
+   setTargets(parsed);setTargetId(parsed[0].id);setMessage(parsed.length+' cible(s) chargée(s).')
+  }catch(e){setMessage(String(e))}
+ }
+ async function recordStake(){
+  if(!target||!stake||!lastFix||!goodFix||!validHeight||!beginSave(true))return
+  const row:StakeCheck={...stake,target:useNgfTargets?target:{...target,z:null},fix:lastFix,date:lastFix.captured_at,
+   epsg:crs,height:antennaHeight,tolerance:settings.target_tolerance_m,within,ngf:altitude?.altitude??null}
+  const next=[...stakeLog,row]
+  try{
+   await saveTopoSetting('stake:'+userId+':'+affaireId,next)
+   setStakeLog(next);setMessage('Contrôle d’implantation enregistré · '+target.name)
+  }catch(e){setMessage(String(e))}
+  finally{endSave()}
+ }
+ function showPanel(next:typeof panel){
+  setEditPoint(null);setPanel(panel===next?null:next)
  }
  function projectSelect(){
   return <select aria-label="Chantier actif" value={affaireId} disabled={saving} onChange={event=>{
-   setAffaireId(event.target.value);setOpenGroup(null);setGroupLoaded('');setDescription('');setDatumVerified(false)
+   setAffaireId(event.target.value);setOpenGroup(null);setGroupLoaded('');setDescription('')
   }}><option value="">Choisir un chantier</option>
    {available.map(a=><option key={a.id} value={a.id}>{a.reference} · {a.title}</option>)}
   </select>
  }
  function exportControls(){
   return <>
-   <label>Projection DXF<select value={crs} onChange={e=>setCrs(e.target.value as HorizontalCrs)}>
-    {CRS_OPTIONS.map(c=><option key={c.code} value={c.code} disabled={c.kind==='geographic'}>{c.label} ({c.code})</option>)}
-   </select></label>
+   <p className="hint">Projection du chantier · {crs}</p>
    <label className="topo-confirm-datum"><input type="checkbox" checked={withNgf} onChange={e=>setWithNgf(e.target.checked)}/> DXF 3D · altitudes NGF vérifiées</label>
    <div className="topo-sync-actions">
     <button className="ghost" disabled={!pointCount} onClick={exportCsv}><Download size={16}/> CSV des mesures</button>
@@ -454,36 +606,45 @@ export function TopoWorkspace({affaires,userId,adminOrgIds}:{affaires:Affaire[],
   </>
  }
  const plannedFix=lastFix?liveAge>=6000?'Signal ancien':lastFix.source==='device_gps'?'GPS tablette':qualityLabel(lastFix.fix_quality):'GNSS déconnecté'
- const captureProject=Boolean(active&&active.status!=='realisee'&&active.status!=='archivee'&&active.status!=='supprimee')
+ const captureProject=Boolean(active&&(!active.configured||projectData.loaded&&projectData.config)&&(!datumVerified||raf)&&!['realisee','archivee','supprimee'].includes(active.status))
  const editable=Boolean(editPoint&&!editPoint.point.group_id&&(isAdmin||editPoint.point.surveyor_id===userId))
  const editDefinition=editPoint?(editPoint.code===editPoint.point.code?codingFor(editPoint.point).definition:codes.find(c=>c.code===editPoint.code)):null
  return <div className="topo-workspace">
   {view==='field'?<section className={'topo-tablet'+(fullScreen?' topo-tablet-full':'')} aria-label="Tablette terrain">
    <div className="topo-tablet-top">
-    <div className="topo-tablet-brand"><MapPin size={19}/><strong>Levé topo</strong></div>
+    <div className="topo-tablet-brand"><MapPin size={19}/><strong>Carnet de terrain</strong></div>
     {projectSelect()}
-    <button className="ghost" onClick={()=>{setFullScreen(false);setView('supervision')}}><Users size={17}/> <span>Contrôle</span></button>
+    {(canManage||adminOrganizations.length>0)&&<button className="ghost" onClick={()=>{setFullScreen(false);setView('supervision')}}><Users size={17}/> <span>Contrôle</span></button>}
     <button className="ghost" aria-label={fullScreen?'Quitter le plein écran':'Plein écran'} title={fullScreen?'Quitter le plein écran':'Plein écran'} onClick={()=>setFullScreen(value=>!value)}>
      {fullScreen?<Minimize2 size={19}/>:<Maximize2 size={19}/>}
     </button>
    </div>
-   <div className="topo-map-stage">
-    <TopoMap points={points} fix={lastFix} valid={goodFix} base={base} projectId={affaireId} openGroup={openGroup?.id} recenter={recenter} onPoint={inspect}/>
+   <div className={'topo-map-stage'+(panel||editPoint?' with-drawer':'')}>
+    <div className="topo-map-window">
+    <TopoMap points={hidden.points?[]:points} fix={lastFix} valid={goodFix} base={base} projectId={affaireId} openGroup={openGroup?.id} recenter={recenter} onPoint={inspect}
+     overlays={overlayLayers} photos={photoMap} target={target} onPhoto={photo=>{setEditPoint(null);setPhotoSelected(photo);setPanel('photos')}}/>
     <div className="topo-map-status">
-     <button className={'topo-quality '+(goodFix?'good':lastFix?'warn':'')} aria-expanded={panel==='gnss'} onClick={()=>{setEditPoint(null);setPanel(panel==='gnss'?null:'gnss')}}>
+     <button className={'topo-quality '+(goodFix?'good':lastFix?'warn':'')} aria-expanded={panel==='gnss'} onClick={()=>showPanel('gnss')}>
       <Radio size={16}/><span><strong>{plannedFix}</strong><small>H {metric(lastFix?.h_accuracy_m??null)} m · V {metric(lastFix?.v_accuracy_m??null)} m</small></span>
      </button>
-     <button className="topo-sync-indicator" aria-label="Synchronisation et exports" aria-expanded={panel==='sync'} onClick={()=>{setEditPoint(null);setPanel(panel==='sync'?null:'sync')}}>
+     <button className="topo-sync-indicator" aria-label="Synchronisation et exports" aria-expanded={panel==='sync'} onClick={()=>showPanel('sync')}>
       {offline?<WifiOff size={16}/>:syncError?<CloudOff size={16}/>:<Cloud size={16}/>}
       <span>{offline?'Hors ligne':syncError?'Sync suspendue':'Connecté'}{pendingForProject.length>0?' · '+pendingForProject.length+' en attente':''}</span>
      </button>
     </div>
     <div className="topo-map-tools">
      <button aria-label="Recentrer" title="Recentrer" onClick={()=>setRecenter(n=>n+1)}><Navigation2 size={19}/></button>
-     <button aria-label={base==='ortho'?'Afficher le plan':'Afficher l’orthophoto'} title={base==='ortho'?'Afficher le plan':'Afficher l’orthophoto'} onClick={()=>setBase(base==='ortho'?'plan':'ortho')}><Layers3 size={19}/></button>
+     <button aria-label="Couches" title="Couches" onClick={()=>showPanel('layers')}><Layers3 size={19}/></button>
+     <button aria-label="Implantation" title="Implantation" onClick={()=>showPanel('stake')}><Crosshair size={19}/></button>
+     <button aria-label="Photos terrain" title="Photos terrain" onClick={()=>showPanel('photos')}><Camera size={19}/></button>
     </div>
-    {panel&&<section className="topo-drawer" aria-label={panel==='codes'?'Codification':panel==='gnss'?'Réglages GNSS':'Synchronisation et exports'}>
-     <div className="topo-drawer-head"><h3>{panel==='codes'?'Codification':panel==='gnss'?'GNSS et géodésie':'Synchronisation et exports'}</h3>
+    {target&&stake&&<button className={'topo-stake-guide'+(within?' on-target':'')} onClick={()=>{setEditPoint(null);setPanel('stake')}}>
+     {stake.distance<=Math.max(settings.target_tolerance_m*4,.25)?<span className="topo-stake-reticle"><Target size={34}/><i style={{transform:'translate('+Math.max(-12,Math.min(12,-12*stake.dx/Math.max(.25,settings.target_tolerance_m*4)))+'px,'+Math.max(-12,Math.min(12,12*stake.dy/Math.max(.25,settings.target_tolerance_m*4)))+'px)'}}/></span>:<ArrowUp size={26} style={{transform:'rotate('+(stake.azimuth-(heading&&Date.now()-heading.time<12000?heading.angle:0))+'deg)'}}/>}
+     <span><strong>{target.name} · {metric(stake.distance)} m</strong><small>{within?'Dans la tolérance':'Azimut '+metric(stake.azimuth,0)+'° · ΔE '+metric(stake.dx)+' / ΔN '+metric(stake.dy)+' m'}</small></span>
+    </button>}
+    </div>
+    {panel&&<section className="topo-drawer" aria-label={{codes:'Codification',gnss:'Connexion antenne',sync:'Synchronisation et exports',layers:'Couches',stake:'Implantation',photos:'Photos terrain'}[panel]}>
+     <div className="topo-drawer-head"><h3>{{codes:'Autoshape et codification',gnss:'Connexion antenne',sync:'Synchronisation et exports',layers:'Couches',stake:'Implantation',photos:'Photos terrain'}[panel]}</h3>
       <button className="ghost" aria-label="Fermer le panneau" onClick={()=>setPanel(null)}><X size={18}/></button></div>
      {panel==='codes'&&<>
       <div className="topo-families">{families.map(f=><button type="button" disabled={Boolean(openGroup)} className={selectedCode.family===f?'active':'ghost'} key={f}
@@ -512,16 +673,56 @@ export function TopoWorkspace({affaires,userId,adminOrgIds}:{affaires:Affaire[],
        <div><span>Satellites / HDOP</span><strong>{metric(lastFix?.satellites??null,0)} / {metric(lastFix?.hdop??null,1)}</strong></div>
        <div><span>Coordonnées {crs}</span><strong>{xy?metric(xy.x,crs==='EPSG:4326'?7:3)+' / '+metric(xy.y,crs==='EPSG:4326'?7:3):'—'}</strong></div>
       </div>
-      <label>Projection d’affichage<select value={crs} onChange={e=>setCrs(e.target.value as HorizontalCrs)}>
-       {CRS_OPTIONS.map(c=><option key={c.code} value={c.code}>{c.label} ({c.code})</option>)}
+      <label>Hauteur verticale de l’antenne (m)<input type="number" min="0" max="20" step=".001" value={antennaInput} disabled={saving}
+       onChange={event=>setAntennaOverride({project:affaireId,height:event.target.value})}/></label>
+      {canManage&&<>
+       <p className="hint">{crs} · {rafMessage} · {settings.observations} position(s) par mesure</p>
+       <div className="topo-elevation"><div><span>h corrigée</span><strong>{metric(heights?.h??null)} m</strong></div>
+        <div><span>Correction RAF20</span><strong>{metric(altitude?.correction??null)} m</strong></div>
+        <div><span>NGF-IGN69 corrigée</span><strong>{metric(altitude?.altitude??null)} m</strong></div></div>
+       <p className="hint">{altitude?.reason??'En attente d’un point GNSS'}</p>
+      </>}
+     </>}
+     {panel==='layers'&&<>
+      <label>Fond de carte<select value={base} onChange={e=>setBase(e.target.value as TopoBase)}>
+       <option value="plan">Plan OpenStreetMap</option><option value="satellite">Satellite Esri</option><option value="ortho">Orthophoto IGN</option>
       </select></label>
-      <label>Grille RAF20 officielle (.tac)<input type="file" accept=".tac,.txt,text/plain" onChange={e=>{const file=e.target.files?.[0];if(file)void loadRaf(file);e.target.value=''}}/></label>
-      <p className="hint">{rafMessage}</p>
-      <label className="topo-confirm-datum"><input type="checkbox" checked={datumVerified} onChange={e=>setDatumVerified(e.target.checked)}/> Réalisation RGF93v2b et rattachement confirmés par le responsable topo</label>
-      <div className="topo-elevation"><div><span>h ellipsoïdale</span><strong>{metric(lastFix?.z_ellipsoid_m??null)} m</strong></div>
-       <div><span>Correction RAF20</span><strong>{metric(lastFix&&raf?raf20At(raf,lastFix.lon,lastFix.lat):null)} m</strong></div>
-       <div><span>NGF-IGN69</span><strong>{metric(altitude?.altitude??null)} m</strong></div></div>
-      <p className="hint">{altitude?.reason??'En attente d’un point GNSS'}</p>
+      {[{id:'points',label:'Points et autoshapes levés'},{id:'photos',label:'Photos terrain'},...projectData.layers].map(layer=><label key={layer.id} className="topo-confirm-datum">
+       <input type="checkbox" checked={!hidden[layer.id]} onChange={e=>setHidden({...hidden,[layer.id]:!e.target.checked})}/>{layer.label}{'format' in layer?' · '+layer.format.toUpperCase():''}
+      </label>)}
+      {projectData.error&&<p role="alert">{projectData.error}</p>}
+     </>}
+     {panel==='stake'&&<>
+      <label>Importer les cibles (.dxf ou .txt)<input type="file" accept=".dxf,.txt,.csv" onChange={e=>{const file=e.target.files?.[0];if(file)void loadTargets(file);e.target.value=''}}/></label>
+      <p className="hint">Coordonnées dans {crs}. DXF avec entités POINT ou blocs, TXT en nom;X;Y;Z ou X;Y;Z.</p>
+      {targets.length>0&&<><label>Cible<select value={targetId} onChange={e=>setTargetId(e.target.value)}>
+       <option value="">Choisir</option>{targets.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
+      </select></label>
+       <label className="topo-confirm-datum"><input type="checkbox" checked={useNgfTargets} onChange={e=>setUseNgfTargets(e.target.checked)}/> Les Z des cibles sont en NGF-IGN69</label>
+      </>}
+      <button className="ghost" onClick={()=>void requestCompass().catch(e=>setMessage(String(e)))}>Activer la boussole</button>
+      {stake&&<p className="topo-stake-values">Écart H {metric(stake.distance)} m · ΔE {metric(stake.dx)} m · ΔN {metric(stake.dy)} m{stake.dz!==null?' · ΔZ '+metric(stake.dz)+' m':''}</p>}
+      <p className="hint">Tolérance horizontale {metric(settings.target_tolerance_m)} m</p>
+      <div className="topo-sync-actions">
+       <button disabled={!stake||!goodFix||!validHeight||saving} onClick={()=>void recordStake()}>Enregistrer les écarts</button>
+       <button className="ghost" disabled={!stakeLog.length} onClick={()=>downloadText('implantation_'+(active?.reference??'topo')+'.csv',csvStake(stakeLog),'text/csv')}>Exporter ({stakeLog.length})</button>
+       {target&&<button className="ghost" onClick={()=>setTargetId('')}>Quitter la cible</button>}
+      </div>
+     </>}
+     {panel==='photos'&&<>
+      <input ref={photoInput} hidden aria-label="Image terrain" type="file" accept="image/*" capture="environment" onChange={e=>{const f=e.target.files?.[0];if(f)void takePhoto(f);e.target.value=''}}/>
+      <div className="topo-sync-actions">
+       <button disabled={!active?.configured||!captureProject} onClick={()=>photoInput.current?.click()}><Camera size={16}/> Prendre une photo</button>
+       <button className="ghost" onClick={()=>void requestCompass().catch(e=>setPhotoError(String(e)))}>Activer la boussole</button>
+       <button className="ghost" disabled={!photos.length} onClick={()=>void exportPhotos()}>Exporter les photos et métadonnées</button>
+       {photoDrafts.length>0&&<button className="ghost" disabled={offline||photoSync} onClick={()=>void syncPhotos()}>Envoyer les photos en attente</button>}
+      </div>
+      {photoError&&<p role="alert">{photoError}</p>}
+      {!active?.configured&&<p className="hint">Les photos sont rattachées à un chantier TOPO configuré.</p>}
+      {photoSelected&&<figure className="topo-photo-view">{photoUrl&&<img src={photoUrl} alt={photoSelected.filename}/>}
+       <figcaption>{photoSelected.filename} · {metric(photoSelected.lat,7)}, {metric(photoSelected.lon,7)} · {photoSelected.heading===null?'Azimut indisponible':metric(photoSelected.heading,0)+'°'}</figcaption>
+      </figure>}
+      {photos.map(photo=><button key={photo.id} className="ghost topo-photo-entry" onClick={()=>setPhotoSelected(photo)}>{photo.filename}</button>)}
      </>}
      {panel==='sync'&&<>
       <button disabled={busy||saving||offline||!pending.some(p=>p.surveyor_id===userId)} onClick={()=>void sync()}><RefreshCw size={16}/> Synchroniser</button>
@@ -550,18 +751,19 @@ export function TopoWorkspace({affaires,userId,adminOrgIds}:{affaires:Affaire[],
     </section>}
    </div>
    <div className="topo-actionbar">
-    <button className="topo-code-trigger ghost" aria-expanded={panel==='codes'} onClick={()=>{setEditPoint(null);setPanel(panel==='codes'?null:'codes')}}>
-     <Settings2 size={19}/><span><strong>{selectedCode.label}{currentCoding.dn?' · DN '+currentCoding.dn:''}</strong><small>{GEOMETRY_LABEL[geometry]}{openGroup?' · '+(groupVertex-1)+' levé(s)':''}</small></span>
+    <button className="topo-code-trigger ghost" aria-expanded={panel==='codes'} onClick={()=>showPanel('codes')}>
+     <canvas ref={canvas=>{if(canvas)drawTopoSymbol(canvas,currentCoding,true)}} className="topo-quick-symbol" width={90} height={90} aria-hidden="true"/><span><strong>{selectedCode.label}{currentCoding.dn?' · DN '+currentCoding.dn:''}</strong><small>{GEOMETRY_LABEL[geometry]}{openGroup?' · '+(groupVertex-1)+' levé(s)':''}</small></span>
     </button>
     {openGroup&&<button className="ghost" disabled={saving} onClick={()=>void finishGroup()}>{groupVertex>minVertices(geometry)?'Terminer':'Interrompre'}</button>}
-    <button className="topo-add-point" disabled={!goodFix||!captureProject||saving||groupLoaded!==groupKey||!validCoding(currentCoding)} onClick={()=>void capture()}>
-     <MapPin size={21}/>{geometry==='point'?'Lever le point':geometry==='pair'?`Lever ${groupVertex}/2`:`Lever le sommet ${groupVertex}`}
+    <button className="topo-add-point" disabled={!goodFix||!captureProject||!validHeight||saving||groupLoaded!==groupKey||!validCoding(currentCoding)} onClick={()=>void capture()}>
+     <MapPin size={21}/>{progress?`Positions ${progress.count}/${progress.total}`:geometry==='point'?'Lever le point':geometry==='pair'?`Lever ${groupVertex}/2`:`Lever le sommet ${groupVertex}`}
     </button>
+    {progress&&<button className="ghost" onClick={()=>acquisition.current?.cancel()}>Annuler</button>}
    </div>
    <div className="topo-tablet-footer"><span>{pointCount} point(s)</span><span role="status">{message||(!goodFix?'Acquisition en attente d’une précision H/V conforme':'Prêt à lever')}</span></div>
   </section>:<>
    <div className="topo-project-toolbar"><label>Chantier actif{projectSelect()}</label>
-    <button onClick={()=>setView('field')}><MapPin size={17}/> Terrain</button></div>
+    <button onClick={()=>{setView('field');setFullScreen(window.matchMedia('(max-width: 1180px)').matches)}}><MapPin size={17}/> Terrain</button></div>
    <div className="topo-field-layout">
     <section className="panel topo-supervision">
      <div className="panel-head"><h3>Mesures terrain</h3><button className="ghost" disabled={offline} onClick={()=>void refreshRemote()}><RefreshCw size={15}/> Actualiser</button></div>
@@ -576,6 +778,9 @@ export function TopoWorkspace({affaires,userId,adminOrgIds}:{affaires:Affaire[],
      {exportControls()}
     </section>
     <div className="topo-admin-stack">
+     <TopoProjectAdmin project={active} config={projectData.config} organizations={adminOrganizations} isAdmin={isAdmin}
+      layers={projectData.layers} changed={()=>setRevision(n=>n+1)} onCreated={id=>{requestedProject.current=id;setRevision(n=>n+1)}}/>
+
      <section className="panel topo-policy">
       <div className="panel-head"><h3><ShieldCheck size={18}/> Précision exigée</h3>
        {isAdmin&&<button className="ghost" aria-label="Actualiser les opérateurs" disabled={offline} onClick={()=>setOperatorRefresh(n=>n+1)}><RefreshCw size={16}/></button>}</div>
