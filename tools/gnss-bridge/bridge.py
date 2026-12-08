@@ -39,11 +39,24 @@ class Broker:
         self.topic = topic
         self.reference = 0
 
+    def receive(self, timeout):
+        frame = self.socket.recv(timeout=timeout)
+        if isinstance(frame, bytes):
+            kind, topic_len, event_len, meta_len, encoding = frame[:5]
+            offset = 5 + topic_len
+            if kind == 4 and encoding == 1:
+                event = frame[offset:offset + event_len].decode()
+                payload = json.loads(frame[offset + event_len + meta_len:])
+                return None, "broadcast", {"event": event, "payload": payload}
+            return None, "", {}
+        _, ref, _, event, payload = json.loads(frame)
+        return ref, event, payload
+
     def send(self, topic, event, payload, join_ref):
         self.reference += 1
-        self.socket.send(json.dumps(dict(topic=topic, event=event, payload=payload,
-                                         ref=str(self.reference), join_ref=join_ref)))
-        return str(self.reference)
+        ref = str(self.reference)
+        self.socket.send(json.dumps([join_ref, ref, topic, event, payload]))
+        return ref
 
     def await_reply(self, ref):
         deadline = time.monotonic() + 8
@@ -51,15 +64,16 @@ class Broker:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise TimeoutError("Le relais GNSS n’a pas confirmé la connexion.")
-            reply = json.loads(self.socket.recv(timeout=remaining))
-            if reply.get("event") == "phx_reply" and reply.get("ref") == ref:
-                if reply.get("payload", {}).get("status") != "ok":
-                    raise RuntimeError("Le relais a refusé la connexion GNSS.")
+            reply_ref, event, payload = self.receive(remaining)
+            if event == "phx_reply" and reply_ref == ref:
+                if payload.get("status") != "ok":
+                    reason = payload.get("response", {}).get("reason", "raison inconnue")
+                    raise RuntimeError(f"Le relais GNSS a refusé la requête ({reason}).")
                 return
 
-    def join(self):
+    def join(self, ack=False):
         ref = self.send(self.topic, "phx_join", {"config": {
-            "private": False, "broadcast": {"ack": False, "self": False},
+            "private": False, "broadcast": {"ack": ack, "self": False},
             "presence": {"enabled": False}, "postgres_changes": [],
         }}, "1")
         self.await_reply(ref)
@@ -68,7 +82,12 @@ class Broker:
         self.await_reply(self.send("phoenix", "heartbeat", {}, None))
 
     def publish(self, encrypted):
-        self.send(self.topic, "broadcast", {"event": "gnss", "type": "broadcast", "payload": encrypted}, "1")
+        self.reference += 1
+        ref = str(self.reference)
+        fields = [b"1", ref.encode(), self.topic.encode(), b"gnss", b""]
+        header = bytes([3, *(len(part) for part in fields), 1])
+        self.socket.send(header + b"".join(fields) + json.dumps(encrypted).encode())
+        return ref
 
 
 def relay(source, broker, cipher):
@@ -105,7 +124,7 @@ def main():
     options = parser.parse_args()
     settings = json.loads(Path(__file__).with_name("relais.json").read_text(encoding="utf-8"))
     project = urlsplit(settings["url"])
-    endpoint = f"wss://{project.netloc}/realtime/v1/websocket?" + urlencode({"apikey": settings["key"], "vsn": "1.0.0"})
+    endpoint = f"wss://{project.netloc}/realtime/v1/websocket?" + urlencode({"apikey": settings["key"], "vsn": "2.0.0"})
 
     print("Passerelle GNSS Emprises")
     print("Ports Windows disponibles :")
