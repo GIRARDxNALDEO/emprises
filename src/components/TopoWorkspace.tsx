@@ -92,7 +92,7 @@ export function TopoWorkspace({affaires,userId,adminOrgIds}:{affaires:Affaire[],
  useEffect(()=>{if(affaireId)void saveTopoSetting('active:'+userId,affaireId).catch(()=>{})},[affaireId,userId])
  useEffect(()=>{void saveTopoSetting('crs:'+userId,crs).catch(()=>{})},[crs,userId])
  useEffect(()=>{
-  const online=()=>{setOffline(false);void refreshQueue()}
+  const online=()=>{setOffline(false);setSyncError('');void refreshQueue()}
   const offlineEvent=()=>setOffline(true)
   window.addEventListener('online',online);window.addEventListener('offline',offlineEvent)
   return()=>{window.removeEventListener('online',online);window.removeEventListener('offline',offlineEvent)}
@@ -190,10 +190,10 @@ export function TopoWorkspace({affaires,userId,adminOrgIds}:{affaires:Affaire[],
   finally{setBusy(false)}
  },[refreshQueue,refreshRemote,userId])
  useEffect(()=>{
-  if(offline||!pending.length||busy)return
+  if(offline||!pending.length||busy||syncError)return
   const timer=window.setTimeout(()=>{void sync()},1800)
   return()=>clearTimeout(timer)
- },[offline,pending.length,busy,sync])
+ },[offline,pending.length,busy,sync,syncError])
  async function capture(){
   if(!active||!lastFix){setMessage('Sélectionne un projet et connecte une antenne GNSS.');return}
   if(!goodFix){setMessage('Mesure bloquée : FIX ou précisions insuffisants/inconnus selon les seuils imposés.');return}
