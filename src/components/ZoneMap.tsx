@@ -29,6 +29,9 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
  const [restrictionsOpacity,setRestrictionsOpacity]=useState(70)
  const [restrictionsError,setRestrictionsError]=useState(false)
  const [drawingMode,setDrawingMode]=useState(false)
+ const [geometryMode,setGeometryMode]=useState<'Polygon'|'LineString'>('Polygon')
+ const geometryModeRef=useRef<'Polygon'|'LineString'>('Polygon')
+ const [corridorHalfWidth,setCorridorHalfWidth]=useState(10)
  const [points,setPoints]=useState(0)
  const [name,setName]=useState('Zone 1')
  const [tech,setTech]=useState<'lidar'|'photogrammetrie'>('lidar')
@@ -36,7 +39,8 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
  const [base,setBase]=useState<'osm'|'ortho'>('osm')
  const [busy,setBusy]=useState(false)
  const [editId,setEditId]=useState<string|null>(null)
- const [editGeometry,setEditGeometry]=useState<{type:'Polygon'|'MultiPolygon',coordinates:number[][][]|number[][][][]}|null>(null)
+ const [editGeometry,setEditGeometry]=useState<{type:'Polygon'|'MultiPolygon'|'LineString',coordinates:number[][][]|number[][][][]|number[][]}|null>(null)
+ const [editHalfWidth,setEditHalfWidth]=useState(10)
  const [editName,setEditName]=useState('')
  const [editTech,setEditTech]=useState<'lidar'|'photogrammetrie'>('lidar')
  const [showContingency,setShowContingency]=useState(false)
@@ -79,7 +83,7 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
    if(draft.current)draft.current.remove()
    draft.current=L.polyline(drawing.current,{color:'#22c7c1',weight:3,dashArray:'7 5'}).addTo(m)
    L.circleMarker(evt.latlng,{radius:7,color:'#07363a',weight:2,fillColor:'#37e2d5',fillOpacity:1,interactive:false}).addTo(vertexLayer.current!)
-   if(drawing.current.length>=3){draft.current.remove();draft.current=L.polygon(drawing.current,{color:'#22c7c1',weight:3,fillColor:'#22c7c1',fillOpacity:.17,dashArray:'7 5',interactive:false}).addTo(m)}
+   if(geometryModeRef.current==='Polygon'&&drawing.current.length>=3){draft.current.remove();draft.current=L.polygon(drawing.current,{color:'#22c7c1',weight:3,fillColor:'#22c7c1',fillOpacity:.17,dashArray:'7 5',interactive:false}).addTo(m)}
   })
   m.on('mousemove',(evt:L.LeafletMouseEvent)=>{
    if(!active.current||!drawing.current.length)return
@@ -153,7 +157,7 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
   group.current.clearLayers()
   for(const z of zones){
    const feature={type:'Feature',properties:{name:z.name},geometry:z.geometry} as GeoJSON.Feature
-   L.geoJSON(feature,{style:{color:'#009d98',weight:3,fillOpacity:.16}}).bindTooltip(z.name).addTo(group.current)
+   L.geoJSON(feature,{style:{color:z.geometry.type==='LineString'?'#ffbf6b':'#009d98',weight:z.geometry.type==='LineString'?5:3,fillOpacity:.16}}).bindTooltip(z.name).addTo(group.current)
   }
   if(zones.length && map.current){
    const bounds=group.current.getBounds()
@@ -162,9 +166,9 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
  },[zones])
  // Draggable vertices: editing works on previously imported and hand-drawn polygons.
  function startEdit(z:ZoneJson){
-  if(!canEdit||!['Polygon','MultiPolygon'].includes(z.geometry.type))return
-  reset();setEditId(z.id);setEditName(z.name);setEditTech(z.type==='photogrammetrie'?'photogrammetrie':'lidar')
-  setEditGeometry(JSON.parse(JSON.stringify(z.geometry)) as {type:'Polygon'|'MultiPolygon',coordinates:number[][][]|number[][][][]})
+  if(!canEdit||!['Polygon','MultiPolygon','LineString'].includes(z.geometry.type))return
+  reset();setEditId(z.id);setEditName(z.name);setEditTech(z.type==='photogrammetrie'?'photogrammetrie':'lidar');setEditHalfWidth(z.corridor_half_width_m??10)
+  setEditGeometry(JSON.parse(JSON.stringify(z.geometry)) as {type:'Polygon'|'MultiPolygon'|'LineString',coordinates:number[][][]|number[][][][]|number[][]})
   setMessage('Déplace les points turquoise, puis enregistre les modifications.')
  }
  function cancelEdit(){setEditId(null);setEditGeometry(null);editLayer.current?.clearLayers()}
@@ -173,6 +177,22 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
   if(!m||!layer)return
   layer.clearLayers()
   if(!editGeometry)return
+  if(editGeometry.type==='LineString'){
+   const points=editGeometry.coordinates as number[][]
+   const shape=L.polyline(points.map(p=>L.latLng(p[1],p[0])),{color:'#15e0c3',weight:4}).addTo(layer)
+   points.forEach((point,index)=>{
+    const vertex=L.marker([point[1],point[0]],{draggable:true,autoPan:true,icon:L.divIcon({className:'emprises-vertex',html:'<span></span>',iconSize:[18,18],iconAnchor:[9,9]})}).addTo(layer)
+    vertex.on('drag',(evt:L.LeafletEvent)=>{
+     const pos=(evt.target as L.Marker).getLatLng()
+     shape.setLatLngs(points.map((p,i)=>i===index?[pos.lat,pos.lng]:[p[1],p[0]]))
+    })
+    vertex.on('dragend',(evt:L.LeafletEvent)=>{
+     const pos=(evt.target as L.Marker).getLatLng()
+     setEditGeometry({type:'LineString',coordinates:points.map((p,i)=>i===index?[pos.lng,pos.lat]:[...p])})
+    })
+   })
+   return()=>{layer.clearLayers()}
+  }
   const polys=editGeometry.type==='Polygon'?[editGeometry.coordinates as number[][][]]:editGeometry.coordinates as number[][][][]
   const drawPolys=()=>L.polygon(polys.map(poly=>poly.map(ring=>ring.map(pt=>L.latLng(pt[1],pt[0])))),{color:'#15e0c3',weight:3,fillOpacity:.08}).addTo(layer)
   const polyShape=drawPolys()
@@ -204,7 +224,9 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
   if(!supabase||!editId||!editGeometry||!editName.trim())return
   setBusy(true)
   try{
-   const {error}=await supabase.rpc('save_zone',{p_affaire:affaireId,p_zone:editId,p_name:editName.trim(),p_survey_type:editTech,p_geojson:editGeometry})
+   const {error}=editGeometry.type==='LineString'
+    ?await supabase.rpc('save_flight_track',{p_affaire:affaireId,p_track:editId,p_name:editName.trim(),p_survey_type:editTech,p_geojson:editGeometry,p_half_width_m:editHalfWidth})
+    :await supabase.rpc('save_zone',{p_affaire:affaireId,p_zone:editId,p_name:editName.trim(),p_survey_type:editTech,p_geojson:editGeometry})
    if(error)throw error
    cancelEdit();setMessage('Emprise modifiée et enregistrée sur le serveur.');onSaved()
   }catch(e){setMessage(e instanceof Error?e.message:'Modification impossible : vérifie la géométrie.')}
@@ -223,10 +245,10 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
     const geometry={type:'Feature',properties:{},geometry:z.geometry} as GeoJSON.Feature
     // SVG stroke centred on actual boundary: half of its total width is outside.
     if(showGroundBuffer&&altitudeAgl!=null&&altitudeAgl>0){
-     L.geoJSON(geometry,{style:{color:'#db7b52',weight:Math.min(900,2*altitudeAgl/metresPerPx),opacity:.25,fill:false,interactive:false}}).addTo(layer)
+     L.geoJSON(geometry,{style:{color:'#db7b52',weight:Math.min(900,2*(altitudeAgl+(z.geometry.type==='LineString'?(z.corridor_half_width_m??10):0))/metresPerPx),opacity:.25,fill:false,interactive:false}}).addTo(layer)
     }
     if(showContingency){
-     L.geoJSON(geometry,{style:{color:'#f5c66f',weight:Math.min(900,20/metresPerPx),opacity:.67,fill:false,interactive:false}}).addTo(layer)
+     L.geoJSON(geometry,{style:{color:'#f5c66f',weight:Math.min(900,2*(10+(z.geometry.type==='LineString'?(z.corridor_half_width_m??10):0))/metresPerPx),opacity:.67,fill:false,interactive:false}}).addTo(layer)
     }
    }
   }
@@ -242,7 +264,9 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
    const entries=parseKml(await file.text())
    let imported=0
    for(const zone of entries){
-    const {error}=await supabase.rpc('save_zone',{p_affaire:affaireId,p_name:zone.name,p_survey_type:tech,p_geojson:zone.geometry})
+    const {error}=zone.geometry.type==='LineString'
+      ?await supabase.rpc('save_flight_track',{p_affaire:affaireId,p_name:zone.name,p_survey_type:tech,p_geojson:zone.geometry,p_half_width_m:corridorHalfWidth})
+      :await supabase.rpc('save_zone',{p_affaire:affaireId,p_name:zone.name,p_survey_type:tech,p_geojson:zone.geometry})
     if(error)throw Error(`${imported} zone(s) enregistrée(s). ${error.message}`)
     imported++
    }
@@ -252,23 +276,27 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
   finally{setBusy(false)}
  }
  function reset(){drawing.current=[];draft.current?.remove();draft.current=null;liveLine.current?.remove();liveLine.current=null;vertexLayer.current?.clearLayers();setPoints(0);setDrawingMode(false)}
- function undoPoint(){if(!drawing.current.length)return;drawing.current.pop();draft.current?.remove();draft.current=null;liveLine.current?.remove();liveLine.current=null;vertexLayer.current?.clearLayers();const m=map.current;if(m){drawing.current.forEach(p=>L.circleMarker(p,{radius:7,color:'#07363a',weight:2,fillColor:'#37e2d5',fillOpacity:1,interactive:false}).addTo(vertexLayer.current!));if(drawing.current.length)draft.current=(drawing.current.length>=3?L.polygon(drawing.current,{color:'#22c7c1',weight:3,fillColor:'#22c7c1',fillOpacity:.17,dashArray:'7 5',interactive:false}):L.polyline(drawing.current,{color:'#22c7c1',weight:3,dashArray:'7 5',interactive:false})).addTo(m)}setPoints(drawing.current.length)}
+ function undoPoint(){if(!drawing.current.length)return;drawing.current.pop();draft.current?.remove();draft.current=null;liveLine.current?.remove();liveLine.current=null;vertexLayer.current?.clearLayers();const m=map.current;if(m){drawing.current.forEach(p=>L.circleMarker(p,{radius:7,color:'#07363a',weight:2,fillColor:'#37e2d5',fillOpacity:1,interactive:false}).addTo(vertexLayer.current!));if(drawing.current.length)draft.current=(geometryModeRef.current==='Polygon'&&drawing.current.length>=3?L.polygon(drawing.current,{color:'#22c7c1',weight:3,fillColor:'#22c7c1',fillOpacity:.17,dashArray:'7 5',interactive:false}):L.polyline(drawing.current,{color:'#22c7c1',weight:3,dashArray:'7 5',interactive:false})).addTo(m)}setPoints(drawing.current.length)}
  async function searchPlace(e:React.FormEvent){e.preventDefault();const value=query.trim();if(value.length<2){setMessage('Saisis au moins 2 caractères pour chercher une adresse ou une commune.');return}setSearching(true);setPlaces([]);try{const response=await fetch(`https://data.geopf.fr/geocodage/search?q=${encodeURIComponent(value)}&limit=6`);if(!response.ok)throw Error('Le service de recherche IGN est indisponible.');const data=await response.json() as {features?:Array<{geometry?:{coordinates?:number[]},properties?:{label?:string,name?:string}}>};const items=(data.features??[]).flatMap(f=>{const coords=f.geometry?.coordinates;return coords&&coords.length>=2?[{lng:coords[0],lat:coords[1],label:f.properties?.label??f.properties?.name??value}]:[]});setPlaces(items);if(!items.length)setMessage('Aucun lieu trouvé. Précise la commune ou le code postal.')}catch(err){setMessage(err instanceof Error?err.message:'Recherche impossible.')}finally{setSearching(false)}}
  function goToPlace(place:{label:string,lat:number,lng:number}){const m=map.current;if(!m)return;m.setView([place.lat,place.lng],Math.max(m.getZoom(),16));searchMarker.current?.remove();searchMarker.current=L.circleMarker([place.lat,place.lng],{radius:8,color:'#fff',weight:2,fillColor:'#009b98',fillOpacity:1}).addTo(m).bindPopup(place.label).openPopup();setQuery(place.label);setPlaces([])}
  async function save(){
-  if(!supabase || drawing.current.length<3)return
-  const ring=drawing.current.map(p=>[p.lng,p.lat]);ring.push(ring[0])
-  const {error}=await supabase.rpc('save_zone',{p_affaire:affaireId,p_name:name,p_survey_type:tech,p_geojson:{type:'Polygon',coordinates:[ring]}})
+  if(!supabase || drawing.current.length<(geometryMode==='LineString'?2:3))return
+  const line=drawing.current.map(p=>[p.lng,p.lat])
+  const ring=[...line,line[0]]
+  const {error}=geometryMode==='LineString'
+    ?await supabase.rpc('save_flight_track',{p_affaire:affaireId,p_name:name,p_survey_type:tech,p_geojson:{type:'LineString',coordinates:line},p_half_width_m:corridorHalfWidth})
+    :await supabase.rpc('save_zone',{p_affaire:affaireId,p_name:name,p_survey_type:tech,p_geojson:{type:'Polygon',coordinates:[ring]}})
   if(error){setMessage(error.message);return}
-  setMessage('Zone enregistrée');reset();onSaved()
+  setMessage(geometryMode==='LineString'?'Tracé linéaire enregistré':'Zone surfacique enregistrée');reset();onSaved()
  }
  return <section className="panel map-panel">
-  <div className="panel-head"><h3>Carte et emprises</h3><span className="hint">Dessin simplifié de polygones · EPSG:4326</span></div>
+  <div className="panel-head"><h3>Carte et emprises</h3><span className="hint">Linéaires et surfaces · WGS84 EPSG:4326</span></div>
   <form className="map-search" onSubmit={searchPlace}><input aria-label="Rechercher une adresse ou une commune" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Rechercher une adresse, commune, lieu-dit…"/><button type="submit" disabled={searching}>{searching?'Recherche…':'Rechercher'}</button></form>
   {places.length>0&&<div className="map-search-results" role="listbox" aria-label="Résultats de recherche">{places.map((p,i)=><button type="button" key={`${p.lng}-${p.lat}-${i}`} className="ghost" onClick={()=>goToPlace(p)}>{p.label}</button>)}</div>}
   <div className="map-workbar">
    <div className="map-primary-actions">
-    {canEdit&&<><label className="map-file-action"><Upload size={16}/> Importer KML<input type="file" accept=".kml,application/vnd.google-earth.kml+xml" disabled={busy} onChange={e=>{const file=e.target.files?.[0];if(file)void importKmlFile(file);e.target.value=""}}/></label><button type="button" className={drawingMode?'map-action-active':''} onClick={()=>setDrawingMode(!drawingMode)}><PenLine size={16}/>{drawingMode?'Terminer le dessin':'Dessiner une emprise'}</button></>}
+    {canEdit&&<div className="geometry-mode" role="group" aria-label="Type de géométrie"><button type="button" className={geometryMode==='Polygon'?'selected':''} onClick={()=>{reset();geometryModeRef.current='Polygon';setGeometryMode('Polygon')}}>Surfacique</button><button type="button" className={geometryMode==='LineString'?'selected':''} onClick={()=>{reset();geometryModeRef.current='LineString';setGeometryMode('LineString')}}>Linéaire</button></div>}
+    {canEdit&&<><label className="map-file-action"><Upload size={16}/> Importer KML<input type="file" accept=".kml,application/vnd.google-earth.kml+xml" disabled={busy} onChange={e=>{const file=e.target.files?.[0];if(file)void importKmlFile(file);e.target.value=""}}/></label><button type="button" className={drawingMode?'map-action-active':''} onClick={()=>setDrawingMode(!drawingMode)}><PenLine size={16}/>{drawingMode?'Terminer le dessin':'Dessiner un tracé'}</button></>}
     <details className="map-layer-menu" ref={layerMenu}>
      <summary><Layers3 size={17}/> Couches et fonds <ChevronDown size={15}/>{[showParcels,showRestrictions,showRte,showContingency,showGroundBuffer].filter(Boolean).length>0&&<span className="map-layer-count">{[showParcels,showRestrictions,showRte,showContingency,showGroundBuffer].filter(Boolean).length}</span>}</summary>
      <div className="map-layer-panel"><h4>Fonds cartographiques</h4><label>Fond de carte<select value={base} onChange={e=>{setBase(e.target.value as typeof base);if(layerMenu.current)layerMenu.current.open=false}}><option value="osm">Plan OpenStreetMap</option><option value="ortho">Orthophotographie IGN</option></select></label>
@@ -284,18 +312,18 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
      </div>
     </details>
    </div>
-   {canEdit&&<div className="map-draw-actions"><label>Nom <input aria-label="Nom de zone" value={name} onChange={e=>setName(e.target.value)} placeholder="Zone 1"/></label><label>Acquisition<select aria-label="Type de levé" value={tech} onChange={e=>setTech(e.target.value as typeof tech)}><option value="lidar">LiDAR</option><option value="photogrammetrie">Photogrammétrie</option></select></label>
-    <button className="ghost" type="button" disabled={!points} onClick={undoPoint}>Retirer un point</button><button type="button" disabled={points<3} onClick={()=>void save()}>Enregistrer {points>0?'('+points+')':''}</button><button className="map-quiet-button" type="button" onClick={reset}><RotateCcw size={14}/> Annuler</button>
+   {canEdit&&<div className="map-draw-actions"><label>Nom <input aria-label="Nom de zone" value={name} onChange={e=>setName(e.target.value)} placeholder="Zone 1"/></label>{geometryMode==='LineString'&&<label>Demi-largeur du vol (m)<input type="number" min="1" max="500" step="1" value={corridorHalfWidth} onChange={e=>setCorridorHalfWidth(Math.max(1,Math.min(500,Number(e.target.value)||1)))}/></label>}<label>Acquisition<select aria-label="Type de levé" value={tech} onChange={e=>setTech(e.target.value as typeof tech)}><option value="lidar">LiDAR</option><option value="photogrammetrie">Photogrammétrie</option></select></label>
+    <button className="ghost" type="button" disabled={!points} onClick={undoPoint}>Retirer un point</button><button type="button" disabled={points<(geometryMode==='LineString'?2:3)} onClick={()=>void save()}>Enregistrer {points>0?'('+points+')':''}</button><button className="map-quiet-button" type="button" onClick={reset}><RotateCcw size={14}/> Annuler</button>
    </div>}
   </div>
   {canEdit&&zones.length>0&&<div className="zone-edit-list"><strong>Modifier les emprises enregistrées</strong><div>{zones.map(z=><button type="button" className="ghost" key={z.id} onClick={()=>startEdit(z)} disabled={busy}>{z.name} · Modifier la forme</button>)}</div></div>}
-  {editId&&editGeometry&&<div className="zone-edit-panel"><strong>Édition des sommets</strong><label>Nom<input value={editName} onChange={e=>setEditName(e.target.value)}/></label><label>Technique<select value={editTech} onChange={e=>setEditTech(e.target.value as typeof editTech)}><option value="lidar">LiDAR</option><option value="photogrammetrie">Photogrammétrie</option></select></label><button disabled={busy} onClick={()=>void saveEdit()}>Enregistrer la forme modifiée</button><button type="button" className="ghost" onClick={cancelEdit}>Annuler</button></div>}
+  {editId&&editGeometry&&<div className="zone-edit-panel"><strong>Édition des sommets</strong><label>Nom<input value={editName} onChange={e=>setEditName(e.target.value)}/></label>{editGeometry.type==='LineString'&&<label>Demi-largeur du vol (m)<input type="number" min="1" max="500" step="1" value={editHalfWidth} onChange={e=>setEditHalfWidth(Math.max(1,Math.min(500,Number(e.target.value)||1)))}/></label>}<label>Technique<select value={editTech} onChange={e=>setEditTech(e.target.value as typeof editTech)}><option value="lidar">LiDAR</option><option value="photogrammetrie">Photogrammétrie</option></select></label><button disabled={busy} onClick={()=>void saveEdit()}>Enregistrer la forme modifiée</button><button type="button" className="ghost" onClick={cancelEdit}>Annuler</button></div>}
   {(showContingency||showGroundBuffer)&&<p className="hint">Bandes de visualisation indicatives : +10 m en STS-01, tampon sol 1:1 facultatif selon le régime. Ce ne sont pas des calculs de périmètres réglementaires validés. Jamais inclus dans le KML de vol.</p>}
   {(rteError||showRte)&&<div className="map-rte-note">{rteError&&<strong>Couche RTE indisponible : vérifie la source officielle.</strong>}<span>RTE : localisation indicative des lignes du réseau de transport. Ne remplace pas une reconnaissance terrain ou les vérifications d’obstacles.</span><a href="https://odre.opendatasoft.com/explore/dataset/lignes-aeriennes-rte-nv/" target="_blank" rel="noopener noreferrer">Données RTE récentes</a></div>}
   {showRestrictions&&<div className="uas-panel"><div className="uas-panel-top"><strong>Restrictions UAS — catégorie Ouverte</strong><label>Opacité <input type="range" min="20" max="100" step="10" value={restrictionsOpacity} onChange={e=>setRestrictionsOpacity(Number(e.target.value))}/><span>{restrictionsOpacity}%</span></label></div><p>Couche DGAC / IGN, édition juin 2026. La couleur indique une restriction ou un plafond applicable selon la zone : elle ne constitue pas une autorisation de vol professionnel.</p>{restrictionsError&&<p className="uas-error">Le chargement de la couche a rencontré une erreur. Ne conclus pas à l'absence de restriction.</p>}<div className="uas-links"><a href="https://www.geoportail.gouv.fr/donnees/restrictions-uas-categorie-ouverte-et-aeromodelisme" target="_blank" rel="noopener noreferrer">Carte DGAC et légende officielle</a><a href="https://www.sia.aviation-civile.gouv.fr/produits-numeriques-en-libre-disposition/donnees-zones-geographiques-uas.html" target="_blank" rel="noopener noreferrer">Zones géographiques UAS — SIA</a></div></div>}
   {drawingMode&&<p className="hint map-drawing-hint">Mode dessin actif : clique pour placer chaque sommet ({points} point{points>1?'s':''}). Utilise « Retirer dernier point » pour corriger.</p>}
   <div ref={host} className="map-canvas"/>
   {message&&<p className="hint">{message}</p>}
-  <p className="hint">Clique sur « Dessiner une zone », place au moins trois sommets visibles et enregistre la zone. Pour modifier un KML importé, utilise « Modifier la forme », déplace ses sommets puis enregistre. L'import KML accepte les polygones et multipolygones, sans les trajectoires. Le parcellaire est une représentation cartographique, pas un bornage légal.</p>
+  <p className="hint">Choisis « Surfacique » (3 points ou plus) ou « Linéaire » (2 points ou plus). En mode linéaire, le KML contient uniquement une ligne ; la largeur de vol est réservée à l'affichage du dossier Préfecture. Les tracés importés sont modifiables sommet par sommet. Le parcellaire est une représentation cartographique, pas un bornage légal.</p>
  </section>
 }
