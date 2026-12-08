@@ -14,6 +14,13 @@ export function qualityFix(fix:GnssFix, policy:SurveyQuality) {
   fix.h_accuracy_m!==null&&fix.h_accuracy_m>0&&fix.h_accuracy_m<=policy.max_horizontal_m&&
   fix.v_accuracy_m!==null&&fix.v_accuracy_m>0&&fix.v_accuracy_m<=policy.max_vertical_m
 }
+export function parseAntennaHeight(input:string):number|null{
+ const value=input.trim()
+ if(!/^(?:[0-9]+|[0-9]*[.,][0-9]+)$/.test(value))return null
+ const height=Number(value.replace(',','.'))
+ return height>=0&&height<=20?height:null
+}
+
 export function pointHeights(fix:GnssFix, height:number, raf:RafGrid|null, verified:boolean){
  const h=fix.z_ellipsoid_m===null?null:fix.z_ellipsoid_m-height
  const ngf=altitudeNgf(h,raf,fix.lon,fix.lat,verified)

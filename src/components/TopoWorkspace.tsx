@@ -10,7 +10,7 @@ import {drawTopoSymbol,TopoMap,type TopoBase} from './TopoMap'
 import {TopoProjectAdmin,type FieldOrg,type FieldProject} from './TopoProjectAdmin'
 import {useTopoProject} from './useTopoProject'
 import {useTopoHeading} from './useTopoHeading'
-import {pointHeights,projectDefaults,qualityFix,reduceObservations} from '../lib/topoMeasurement'
+import {parseAntennaHeight,pointHeights,projectDefaults,qualityFix,reduceObservations} from '../lib/topoMeasurement'
 import type {StakeTarget} from '../lib/topoLayers'
 import {csvStake,stakeDelta,type StakeCheck} from '../lib/topoStake'
 import {downloadTopoPhoto,makePhoto,photoArchive,uploadTopoPhoto,type PhotoDraft,type TopoPhoto} from '../lib/topoPhoto'
@@ -112,8 +112,8 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
  const crs=settings.crs
  const datumVerified=settings.reference_verified
  const antennaInput=antennaOverride?.project===affaireId?antennaOverride.height:String(settings.antenna_height_m)
- const antennaHeight=antennaInput.trim()===''?NaN:Number(antennaInput)
- const validHeight=Number.isFinite(antennaHeight)&&antennaHeight>=0&&antennaHeight<=20
+ const antennaHeight=parseAntennaHeight(antennaInput)??NaN
+ const validHeight=Number.isFinite(antennaHeight)
  const overlayLayers=useMemo(()=>projectData.layers.filter(l=>!hidden[l.id]),[projectData.layers,hidden])
  const photos=useMemo(()=>[...new Map([...projectData.photos,...photoDrafts.filter(d=>d.row.affaire_id===affaireId).map(d=>d.row)].map(p=>[p.id,p])).values()],
  [projectData.photos,photoDrafts,affaireId])
@@ -738,7 +738,7 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
        <div><span>Satellites / HDOP</span><strong>{metric(lastFix?.satellites??null,0)} / {metric(lastFix?.hdop??null,1)}</strong></div>
        <div><span>Coordonnées {crs}</span><strong>{xy?metric(xy.x,crs==='EPSG:4326'?7:3)+' / '+metric(xy.y,crs==='EPSG:4326'?7:3):'—'}</strong></div>
       </div>
-      <label>Hauteur verticale de l’antenne (m)<input type="number" min="0" max="20" step=".001" value={antennaInput} disabled={saving}
+      <label>Hauteur verticale de l’antenne (m)<input type="text" inputMode="decimal" aria-invalid={!validHeight} value={antennaInput} disabled={saving}
        onChange={event=>setAntennaOverride({project:affaireId,height:event.target.value})}/></label>
       {canManage&&<>
        <p className="hint">{crs} · {rafMessage} · {settings.observations} position(s) par mesure</p>

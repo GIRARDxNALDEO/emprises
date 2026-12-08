@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react'
 import {supabase} from '../lib/supabase'
 import {CRS_OPTIONS,type HorizontalCrs} from '../lib/topoGeodesy'
-import {projectDefaults,type TopoProjectConfig} from '../lib/topoMeasurement'
+import {parseAntennaHeight,projectDefaults,type TopoProjectConfig} from '../lib/topoMeasurement'
 import type {TopoLayer} from '../lib/topoLayers'
 import {SurveyModeSwitch,type SurveyMode} from './SurveyMode'
 
@@ -16,6 +16,8 @@ export function TopoProjectAdmin({project,config,organizations,isAdmin,layers,ch
  changed:()=>void;onCreated:(id:string)=>void
 }){
  const [draft,setDraft]=useState({...projectDefaults,...config})
+ const [antennaInput,setAntennaInput]=useState(String(config?.antenna_height_m??projectDefaults.antenna_height_m))
+ const antennaHeight=parseAntennaHeight(antennaInput)
  const [org,setOrg]=useState(organizations[0]?.id??'')
  const [members,setMembers]=useState<Member[]>([])
  const [operator,setOperator]=useState('')
@@ -30,6 +32,7 @@ export function TopoProjectAdmin({project,config,organizations,isAdmin,layers,ch
  useEffect(()=>{if(!organizations.some(item=>item.id===org))setOrg(organizations[0]?.id??'')},[organizations,org])
  useEffect(()=>{
   setDraft({...projectDefaults,...config})
+  setAntennaInput(String(config?.antenna_height_m??projectDefaults.antenna_height_m))
   setSourceCrs(config?.crs??projectDefaults.crs)
  },[config])
  useEffect(()=>{setManager(project?.owner_id??'');setOperator('');setMembers([])},[project?.id,project?.owner_id])
@@ -65,9 +68,9 @@ export function TopoProjectAdmin({project,config,organizations,isAdmin,layers,ch
   },'Mode de l’affaire mis à jour.')
  }
  async function save(){
-  if(!project||!isAdmin)return
+  if(!project||!isAdmin||antennaHeight===null)return
   await exercise(async()=>{
-   const {error}=await supabase!.from('topo_projects').upsert({...draft,affaire_id:project.id})
+   const {error}=await supabase!.from('topo_projects').upsert({...draft,antenna_height_m:antennaHeight,affaire_id:project.id})
    if(error)throw error
    changed()
   },'Réglages du chantier enregistrés.')
@@ -127,13 +130,13 @@ export function TopoProjectAdmin({project,config,organizations,isAdmin,layers,ch
    <SurveyModeSwitch mode={project.topo_mode??'topo_drone'} onChange={mode=>void saveMode(mode)} disabled={busy}/>
    <div className="topo-config-grid">
     <label className="topo-config-wide">Projection<select value={draft.crs} onChange={e=>setDraft({...draft,crs:e.target.value as HorizontalCrs})}>{CRS_OPTIONS.filter(c=>c.kind==='projected').map(c=><option key={c.code} value={c.code}>{c.label}</option>)}</select></label>
-    <label>Hauteur d’antenne par défaut (m)<input type="number" step=".001" min="0" max="20" value={draft.antenna_height_m} onChange={e=>setDraft({...draft,antenna_height_m:e.target.valueAsNumber})}/></label>
+    <label>Hauteur d’antenne par défaut (m)<input type="text" inputMode="decimal" aria-invalid={antennaHeight===null} value={antennaInput} onChange={e=>setAntennaInput(e.target.value)}/></label>
     <label>Positions par mesure (1 ou 5 à 120)<input type="number" min="1" max="120" value={draft.observations} onChange={e=>setDraft({...draft,observations:e.target.valueAsNumber})}/></label>
     <label>Intervalle minimal (ms)<input type="number" min="200" max="5000" step="100" value={draft.min_interval_ms} onChange={e=>setDraft({...draft,min_interval_ms:e.target.valueAsNumber})}/></label>
     <label>Tolérance d’implantation H (m)<input type="number" min=".005" max="10" step=".001" value={draft.target_tolerance_m} onChange={e=>setDraft({...draft,target_tolerance_m:e.target.valueAsNumber})}/></label>
    </div>
    <label className="topo-confirm-datum"><input type="checkbox" checked={draft.reference_verified} onChange={e=>setDraft({...draft,reference_verified:e.target.checked})}/> Récepteur rattaché à RGF93 v2b, confirmé par le responsable topo</label>
-   <button onClick={()=>void save()} disabled={busy}>Enregistrer les réglages</button>
+   <button onClick={()=>void save()} disabled={busy||antennaHeight===null}>Enregistrer les réglages</button>
   </details>}
   {project?.configured&&canManage&&<details open><summary>Accès terrain</summary>
    {isAdmin&&<><label>Chargé d’affaires responsable<select value={manager} onChange={e=>setManager(e.target.value)}><option value="">Choisir</option>{members.filter(m=>['admin','charge_affaires'].includes(m.org_role)).map(m=><option key={m.user_id} value={m.user_id}>{who(m)}</option>)}</select></label><button disabled={busy||!manager||manager===project.owner_id} onClick={()=>void saveManager()}>Affecter le responsable</button></>}
