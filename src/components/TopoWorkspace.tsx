@@ -103,13 +103,13 @@ export function TopoWorkspace({affaires,userId,adminOrgIds}:{affaires:Affaire[],
  },[])
  void freshness
  useEffect(()=>{
-  if(!host.current||map.current)return
+  if(view!=='field'||!host.current||map.current)return
   const m=L.map(host.current,{zoomControl:true}).setView([44.41,4.2],14)
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap · tuiles précédemment consultées disponibles hors ligne selon cache'}).addTo(m)
   map.current=m;pointsLayer.current=L.layerGroup().addTo(m)
   window.setTimeout(()=>m.invalidateSize(),150)
   return()=>{m.remove();map.current=null;pointsLayer.current=null;positionLayer.current=null}
- },[])
+ },[view])
  const refreshRemote=useCallback(async()=>{
   if(!supabase||!affaireId||!navigator.onLine)return
   const {data,error}=await supabase.from('topo_points').select('*').eq('affaire_id',affaireId).order('captured_at',{ascending:false}).limit(1500)
