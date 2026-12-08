@@ -21,20 +21,28 @@ export function project(lon:number,lat:number,crs:Crs):[number,number]{
  * Assign EPSG:2154 or EPSG:3945 to the drawing using MAPCSASSIGN after opening.
  */
 export function exportProjectedDxf(zones:ZoneJson[],crs:Crs){
- const polylines:{layer:string,vertices:[number,number][]}[]=[]
+ const polylines:{layer:string,vertices:[number,number][],closed:boolean}[]=[]
  const layers:string[]=[]
  for(const [i,z] of zones.entries()){
   const layer='ZONE_'+String(i+1).padStart(3,'0')+'_'+z.name.normalize('NFKD').replace(/[^a-zA-Z0-9_-]/g,'_').slice(0,22)
   layers.push(layer)
+  if(z.geometry.type==='LineString'){
+   const points=z.geometry.coordinates as number[][]
+   if(points.length>=2){
+    const vertices=points.map(p=>project(p[0],p[1],crs))
+    if(vertices.every(p=>Number.isFinite(p[0])&&Number.isFinite(p[1])))polylines.push({layer,vertices,closed:false})
+   }
+   continue
+  }
   const polygons=(z.geometry.type==='Polygon'?[z.geometry.coordinates]:z.geometry.type==='MultiPolygon'?z.geometry.coordinates:[]) as number[][][][]
   for(const poly of polygons)for(const ring of poly){
    const unclosed=ring.length>1&&ring[0][0]===ring[ring.length-1][0]&&ring[0][1]===ring[ring.length-1][1]?ring.slice(0,-1):ring
    if(unclosed.length<3)continue
    const vertices=unclosed.map(p=>project(p[0],p[1],crs))
-   if(vertices.every(p=>Number.isFinite(p[0])&&Number.isFinite(p[1])))polylines.push({layer,vertices})
+   if(vertices.every(p=>Number.isFinite(p[0])&&Number.isFinite(p[1])))polylines.push({layer,vertices,closed:true})
   }
  }
- if(!polylines.length)throw Error('Aucun polygone valide à exporter dans le DXF.')
+ if(!polylines.length)throw Error('Aucune surface ou ligne valide à exporter dans le DXF.')
  const all=polylines.flatMap(x=>x.vertices)
  const minX=Math.min(...all.map(x=>x[0])),maxX=Math.max(...all.map(x=>x[0]))
  const minY=Math.min(...all.map(x=>x[1])),maxY=Math.max(...all.map(x=>x[1]))
@@ -56,7 +64,7 @@ export function exportProjectedDxf(zones:ZoneJson[],crs:Crs){
  lines.push('0','ENDTAB','0','ENDSEC','0','SECTION','2','ENTITIES')
  for(const entry of polylines){
   lines.push('0','LWPOLYLINE','100','AcDbEntity','8',entry.layer,
-   '100','AcDbPolyline','90',String(entry.vertices.length),'70','1','38','0')
+   '100','AcDbPolyline','90',String(entry.vertices.length),'70',entry.closed?'1':'0','38','0')
   for(const [x,y] of entry.vertices)lines.push('10',x.toFixed(3),'20',y.toFixed(3))
  }
  lines.push('0','ENDSEC','0','EOF')
