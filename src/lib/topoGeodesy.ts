@@ -24,7 +24,7 @@ export function projectTopo(lon:number,lat:number,code:HorizontalCrs):{x:number,
  if(code==='EPSG:4326')return {x:lon,y:lat}
  const no=Number(code.split(':')[1]),cc=(no>=3942&&no<=3950)?no-3900:(no>=9842&&no<=9850)?no-9800:null
  const lat0=cc===null?46.5:cc,lat1=cc===null?44:cc-.75,lat2=cc===null?49:cc+.75,lon0=3
- const x0=cc===null?700000:1700000,y0=cc===null?6600000:cc*100000-300000
+ const x0=cc===null?700000:1700000,y0=cc===null?6600000:(cc-41)*1000000+200000
  const p1=lat1*rad,p2=lat2*rad
  const n=Math.log(ellM(p1)/ellM(p2))/Math.log(ellT(p1)/ellT(p2))
  const c=ellM(p1)/(n*Math.pow(ellT(p1),n))
