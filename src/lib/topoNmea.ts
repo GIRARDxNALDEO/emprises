@@ -1,0 +1,85 @@
+/** EMPRISES TOPO — NMEA 0183 decoder shared with future native GNSS bridges.
+ * No assumed accuracy: GGA HDOP is NOT horizontal precision; GST sigma is one-sigma only.
+ * Coordinates are geographic WGS84. GGA altitude is orthometric (MSL); geoid separation
+ * is used to derive ellipsoidal height when present. NGF-IGN69 requires official grids.
+ */
+export type GnssFix={
+ source:'nmea_serial'|'device_gps'
+ lon:number;lat:number
+ z_ellipsoid_m:number|null;z_orthometric_m:number|null;geoid_sep_m:number|null
+ h_accuracy_m:number|null;v_accuracy_m:number|null
+ fix_quality:number;satellites:number|null;hdop:number|null
+ captured_at:string;raw_sentence:string
+}
+function validChecksum(line:string){
+ if(!line.startsWith('$'))return false
+ const star=line.indexOf('*')
+ if(star<0)return true // Some receivers omit checksum; flagged by raw data retention.
+ let check=0
+ for(const c of line.slice(1,star))check^=c.charCodeAt(0)
+ return check.toString(16).toUpperCase().padStart(2,'0')===line.slice(star+1,star+3).toUpperCase()
+}
+function numeric(s:string|undefined):number|null{
+ if(s===undefined||s.trim()==='')return null
+ const n=Number(s);return Number.isFinite(n)?n:null
+}
+function coordinate(raw:string,hemisphere:string,lat:boolean):number|null{
+ const value=numeric(raw)
+ if(value===null)return null
+ const deg=Math.floor(value/100),minutes=value-deg*100
+ if(minutes>=60||minutes<0||deg>(lat?90:180))return null
+ if(!['N','S','E','W'].includes(hemisphere))return null
+ return (deg+minutes/60)*(hemisphere==='S'||hemisphere==='W'?-1:1)
+}
+export class NmeaDecoder{
+ private gst:{h:number|null,v:number|null,time:number}|null=null
+ private previous:GnssFix|null=null
+ parse(sentence:string):GnssFix|null{
+  const raw=sentence.trim()
+  if(raw.length<10||raw.length>512||!validChecksum(raw))return null
+  const p=raw.slice(1).split('*')[0].split(',')
+  const type=p[0].slice(-3).toUpperCase()
+  if(type==='GST'){
+   // $GNGST,time,rms,semi-major,semi-minor,orientation,sigma_lat,sigma_lon,sigma_alt
+   const lat=numeric(p[6]),lon=numeric(p[7]),alt=numeric(p[8])
+   this.gst={h:lat!==null&&lon!==null?Math.hypot(lat,lon):null,v:alt,time:Date.now()}
+   return null
+  }
+  if(type!=='GGA')return null
+  const lat=coordinate(p[2],p[3],true),lon=coordinate(p[4],p[5],false)
+  const quality=numeric(p[6])??0
+  if(lat===null||lon===null||quality===0)return null
+  const ortho=numeric(p[9]),geoid=numeric(p[11])
+  const recent=this.gst&&Date.now()-this.gst.time<4000?this.gst:null
+  const result:GnssFix={
+   source:'nmea_serial',lat,lon,
+   z_orthometric_m:ortho,geoid_sep_m:geoid,
+   z_ellipsoid_m:ortho===null||geoid===null?null:ortho+geoid,
+   h_accuracy_m:recent?.h??null,v_accuracy_m:recent?.v??null,
+   fix_quality:quality,satellites:numeric(p[7]),hdop:numeric(p[8]),
+   captured_at:new Date().toISOString(),raw_sentence:raw
+  }
+  this.previous=result
+  return result
+ }
+ last(){return this.previous}
+}
+export const qualityLabel=(fix:number)=>{
+ if(fix===4)return 'RTK FIX'
+ if(fix===5)return 'RTK FLOAT'
+ if(fix===2)return 'DGPS'
+ if(fix===1)return 'Autonome'
+ if(fix===6)return 'Estimé'
+ return 'Non fixé'
+}
+export function localGpsFix(position:GeolocationPosition):GnssFix{
+ return {
+  source:'device_gps',
+  lat:position.coords.latitude,lon:position.coords.longitude,
+  z_ellipsoid_m:null,z_orthometric_m:null,geoid_sep_m:null,
+  // Browser GPS reports radius at 95% confidence; vertical accuracy not comparable to RTK GST.
+  h_accuracy_m:position.coords.accuracy??null,v_accuracy_m:position.coords.altitudeAccuracy,
+  fix_quality:1,satellites:null,hdop:null,
+  captured_at:new Date(position.timestamp).toISOString(),raw_sentence:'GEOLOCATION_API'
+ }
+}
