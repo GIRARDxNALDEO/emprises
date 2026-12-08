@@ -3,8 +3,9 @@ import {supabase} from '../lib/supabase'
 import {CRS_OPTIONS,type HorizontalCrs} from '../lib/topoGeodesy'
 import {projectDefaults,type TopoProjectConfig} from '../lib/topoMeasurement'
 import type {TopoLayer} from '../lib/topoLayers'
+import {SurveyModeSwitch,type SurveyMode} from './SurveyMode'
 
-export type FieldProject={id:string;reference:string;title:string;commune:string;organization_id:string;status:string;owner_id?:string;can_manage?:boolean;configured?:boolean}
+export type FieldProject={id:string;reference:string;title:string;commune:string;organization_id:string;status:string;owner_id?:string;can_manage?:boolean;configured?:boolean;topo_mode?:SurveyMode}
 export type FieldOrg={id:string;name:string}
 type Member={user_id:string;first_name:string;last_name:string;email:string;org_role:string;mission_role:string|null}
 const roles=[['charge_affaires','Chargé d’affaires'],['etudes','Service études'],['terrain','Terrain'],['autre','Autre']]
@@ -21,6 +22,7 @@ export function TopoProjectAdmin({project,config,organizations,isAdmin,layers,ch
  const [role,setRole]=useState('terrain')
  const [manager,setManager]=useState(project?.owner_id??'')
  const [busy,setBusy]=useState(false)
+ const [newMode,setNewMode]=useState<SurveyMode>('topo_drone')
  const [status,setStatus]=useState('')
  const [sourceCrs,setSourceCrs]=useState<HorizontalCrs>(draft.crs)
  const [reload,setReload]=useState(0)
@@ -49,10 +51,18 @@ export function TopoProjectAdmin({project,config,organizations,isAdmin,layers,ch
   const form=new FormData(event.currentTarget)
   await exercise(async()=>{
    if(!supabase||!org)return
-   const {data,error}=await supabase.rpc('admin_create_topo_project',{p_org:org,p_ref:form.get('reference'),p_title:form.get('title'),p_commune:form.get('commune')})
+   const {data,error}=await supabase.rpc('admin_create_survey_affaire',{p_org:org,p_ref:form.get('reference'),p_title:form.get('title'),p_client:'',p_commune:form.get('commune'),p_mode:newMode,p_user:null})
    if(error)throw error
    onCreated(data)
   },'Chantier créé.')
+ }
+ async function saveMode(mode:SurveyMode){
+  if(!project||!isAdmin)return
+  await exercise(async()=>{
+   const {error}=await supabase!.rpc('admin_set_topo_mode',{p_affaire:project.id,p_mode:mode})
+   if(error)throw error
+   changed()
+  },'Mode de l’affaire mis à jour.')
  }
  async function save(){
   if(!project||!isAdmin)return
@@ -82,6 +92,10 @@ export function TopoProjectAdmin({project,config,organizations,isAdmin,layers,ch
   await exercise(async()=>{
    const {importTopoLayers}=await import('../lib/topoLayers')
    const parsed=await importTopoLayers(files,sourceCrs)
+   if(!project.configured){
+    const {error}=await supabase!.from('topo_projects').upsert({affaire_id:project.id},{onConflict:'affaire_id',ignoreDuplicates:true})
+    if(error)throw error
+   }
    const {error}=await supabase!.from('topo_layers').insert(parsed.map(layer=>({...layer,affaire_id:project.id})))
    if(error)throw error
    changed()
@@ -103,10 +117,11 @@ export function TopoProjectAdmin({project,config,organizations,isAdmin,layers,ch
     <label>Référence<input name="reference" required maxLength={80}/></label>
     <label>Nom du chantier<input name="title" required maxLength={200}/></label>
     <label>Commune<input name="commune" maxLength={100}/></label>
-    <button disabled={busy||!org}>Créer le chantier</button>
+    <SurveyModeSwitch mode={newMode} onChange={setNewMode} disabled={busy}/><button disabled={busy||!org}>Créer le chantier</button>
    </form>
   </details>}
   {project&&isAdmin&&<details open><summary>Paramétrage du chantier</summary>
+   <SurveyModeSwitch mode={project.topo_mode??'topo_drone'} onChange={mode=>void saveMode(mode)} disabled={busy}/>
    <div className="topo-config-grid">
     <label>Projection<select value={draft.crs} onChange={e=>setDraft({...draft,crs:e.target.value as HorizontalCrs})}>{CRS_OPTIONS.filter(c=>c.kind==='projected').map(c=><option key={c.code} value={c.code}>{c.label}</option>)}</select></label>
     <label>Hauteur d’antenne par défaut (m)<input type="number" step=".001" min="0" max="20" value={draft.antenna_height_m} onChange={e=>setDraft({...draft,antenna_height_m:e.target.valueAsNumber})}/></label>
@@ -126,7 +141,7 @@ export function TopoProjectAdmin({project,config,organizations,isAdmin,layers,ch
    </div>
    {members.filter(m=>m.mission_role).map(m=><div className="topo-layer-row" key={m.user_id}><span>{who(m)} · {roles.find(r=>r[0]===m.mission_role)?.[1]}</span><button className="ghost" disabled={busy} onClick={()=>void grant(m.user_id,null)}>Retirer l’accès</button></div>)}
   </details>}
-  {project?.configured&&isAdmin&&<details><summary>Couches de référence</summary>
+  {project&&isAdmin&&<details open id="topo-reference-import"><summary>Importer des couches de référence</summary>
    <label>Projection du DXF source<select value={sourceCrs} onChange={e=>setSourceCrs(e.target.value as HorizontalCrs)}>{CRS_OPTIONS.filter(c=>c.kind==='projected').map(c=><option key={c.code} value={c.code}>{c.label}</option>)}</select></label>
    <label>Importer SHP avec .prj et .dbf, ZIP, KML, GeoJSON, GPKG ou DXF<input type="file" multiple accept=".shp,.shx,.prj,.dbf,.zip,.kml,.json,.geojson,.gpkg,.dxf" disabled={busy} onChange={e=>{void addLayers(Array.from(e.target.files??[]));e.target.value=''}}/></label>
    {layers.map(layer=><div className="topo-layer-row" key={layer.id}><span>{layer.label} · {layer.format.toUpperCase()}</span><button className="ghost" disabled={busy} onClick={()=>void removeLayer(layer)}>Retirer</button></div>)}

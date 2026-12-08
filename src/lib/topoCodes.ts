@@ -35,7 +35,29 @@ const byDn = (paths: ShapePath[]): TopoShape => ({paths, referenceDn: 125, defau
 const code = (family: string, color: string, key: string, label: string, geometry: Geometry, shape?: TopoShape): TopoCode =>
  ({code:key, family, color, label, geometry, layer:'TOPO_'+key, ...(shape ? {shape} : {})})
 
+const lightArm=path([[0,0],[0,.65],[.14,.77],[.37,.77],[.51,.64],[.51,.52]])
+const lightHead=path([[.37,.52],[.65,.52],[.58,.42],[.44,.42]],true)
+const lightTwin=(p:ShapePath):ShapePath=>({...p,points:p.points.map(([x,y])=>[-x,y])})
+const rays=Array.from({length:8},(_,i)=>{
+ const a=i*Math.PI/4
+ return path([[.22*Math.cos(a),.22*Math.sin(a)],[.34*Math.cos(a),.34*Math.sin(a)]])
+})
+const lamp={paths:[lightArm,lightHead,ring(.085)]}
+
 export const TOPO_CODES: TopoCode[] = [
+ code('Bathymétrie','#35d4e5','BATH_FOND','Fond de rivière · hauteur d’eau','point',{paths:[path([[-.48,.2],[-.24,.3],[0,.2],[.24,.3],[.48,.2]]),path([[-.3,0],[0,-.3],[.3,0]]),path([[0,-.3],[0,.12]])]}),
+ code('Éclairage','#f6ca75','ECL_CAN','Candélabre simple','point',lamp),
+ code('Éclairage','#f6ca75','ECL_DBL','Candélabre double','point',{paths:[...lamp.paths,lightTwin(lightArm),lightTwin(lightHead)]}),
+ code('Éclairage','#f6ca75','ECL_LAN','Lanterne','point',{paths:[ring(.17),...rays]}),
+ code('Éclairage','#f6ca75','ECL_LUM','Borne lumineuse','point',{paths:[diamond,ring(.12)]}),
+ code('Éclairage','#f6ca75','ECL_MAS','Candélabre sur massif','point',{paths:[lightArm,lightHead,path([[-.16,-.16],[.16,-.16],[.16,.16],[-.16,.16]],true)]}),
+ code('Signalisation','#f4ac6c','SIG_PAN','Panneau routier','point',{paths:[path([[0,0],[0,.34]]),path([[-.26,.34],[.26,.34],[.26,.63],[-.26,.63]],true)]}),
+ code('Signalisation','#f4ac6c','SIG_FEU','Feu tricolore','point',{paths:[path([[0,0],[0,.16]]),path([[-.18,.16],[.18,.16],[.18,.74],[-.18,.74]],true),path([[-.17,.35],[.17,.35]]),path([[-.17,.54],[.17,.54]])]}),
+ code('Signalisation','#f4ac6c','SIG_PAS','Passage piéton · 2 bords','pair'),
+ code('Voirie','#a9b5b9','V_BORNE','Borne de délimitation','point',{paths:[square,...cross]}),
+ code('Télécom','#d7a9ef','TEL_ARMOIRE','Armoire télécom','point',{paths:[square,path([[-.3,-.17],[.3,-.17]])]}),
+ code('Accessoires','#d2ddeb','TOP_CLOU','Clou topo','point',{paths:[ring(.17),...cross]}),
+ code('Accessoires','#d2ddeb','TOP_PIQUET','Piquet topo','point',{paths:[path([[0,-.34],[.26,.23],[-.26,.23]],true)]}),
  code('AEP','#238de3','AEP_VAN','Vanne AEP','point',byDn([valve])),
  code('AEP','#238de3','AEP_TE','Té AEP','point',byDn([tee])),
  code('AEP','#238de3','AEP_VENT','Ventouse AEP','point',byDn([ring(.32), ...cross])),
@@ -111,6 +133,7 @@ export function parseTopoLibrary(input: unknown): TopoCode[] {
    typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color) ||
    typeof layer !== 'string' || !/^[A-Za-z0-9_-]{1,60}$/.test(layer) ||
    typeof geometry !== 'string' || !Object.hasOwn(GEOMETRY_LABEL,geometry)) throw Error('Définition invalide pour '+code)
+  if(code==='BATH_FOND'&&geometry!=='point')throw Error('Le fond bathymétrique doit rester un monopoint.')
   const definition: TopoCode = {code,label:label.trim(),family:family.trim(),color,layer,geometry:geometry as Geometry}
   if (shape === undefined) return definition
   if (geometry !== 'point' || !record(shape) || !Array.isArray(shape.paths) || !shape.paths.length || shape.paths.length > 24) {

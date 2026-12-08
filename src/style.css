@@ -849,3 +849,93 @@ input::placeholder,textarea::placeholder{color:#648b9a}
 }
 .topo-stake-guide .topo-stake-reticle{display:block;position:relative;flex:0 0 34px;height:34px}
 .topo-stake-reticle i{position:absolute;top:14px;left:14px;width:6px;height:6px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px #0e242c}
+
+/* Terrain et dossiers, y compris dans la fenêtre installée de la PWA. */
+.mobile-nav-toggle{display:none}
+.app-shell>.sidebar,.app-shell>.content,.hud-dashboard,.hud-main-grid>*{min-width:0}
+.geometry-mode{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.geometry-mode button{min-height:44px}
+.geometry-mode button:not(.selected){background:#173340;color:#d2e8e9}
+.affair-module-bar,.affair-mode-field{display:flex;flex-wrap:wrap;align-items:center;gap:9px}
+.affair-mode-field{align-items:flex-start;flex-direction:column;font-size:12px;color:#b8d5dc}
+.survey-mode{min-height:44px;white-space:nowrap;justify-content:flex-start}
+.survey-mode-track{position:relative;width:35px;height:20px;border-radius:20px;background:#385564;border:1px solid #76949e;flex:none}
+.survey-mode-track i{position:absolute;height:14px;width:14px;left:2px;top:2px;border-radius:50%;background:#e5f5f4}
+.survey-mode[aria-checked=true] .survey-mode-track{background:#157d79}
+.survey-mode[aria-checked=true] .survey-mode-track i{left:17px}
+.topo-map-window>.topo-map-cad{background:#141c22}
+.topo-map-cad .leaflet-control-attribution:empty{display:none}
+.topo-map-tools button[aria-pressed=true],.topo-cane-toggle[aria-pressed=true]{background:#106a6c;border-color:#51cfbd;color:white}
+.topo-tablet{grid-template-rows:auto minmax(0,1fr) repeat(3,auto)}
+.topo-tablet-top{flex-wrap:wrap}
+.topo-tablet-top>button{flex:none}
+.topo-tablet-top select{flex:1 1 155px;max-width:none}
+.topo-tablet-top .topo-tablet-brand{flex:none}
+.topo-tablet-footer{flex-wrap:wrap;gap:4px 12px}
+.topo-tablet-footer>span:last-child{margin-left:auto;text-align:right}
+.topo-save-state{display:flex;flex-wrap:wrap;align-items:center;gap:3px 8px;min-width:0;color:#aed0d4}
+.topo-save-state strong{color:#defdf1}
+.topo-save-state span:last-child{white-space:normal}
+.topo-bath-strip{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;padding:5px 12px;background:#0d3441;color:#bfeef7;font-size:12px}
+.topo-water-wheel{display:flex;align-items:center;flex-wrap:wrap;gap:5px 8px}
+.topo-water-wheel label{color:#d8f6fa;font-size:12px}
+.topo-water-stepper{display:flex;gap:5px;align-items:center}
+.topo-water-stepper button{min-width:44px;min-height:44px;font-size:18px}
+.topo-water-stepper input{width:82px;padding:8px;min-height:44px;text-align:center;font-variant-numeric:tabular-nums}
+.topo-code-results{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.topo-cad-layers{margin:8px 0;padding:8px;border:1px solid #416271;border-radius:8px}
+.topo-map-stage.topo-cane{grid-template-columns:0 minmax(0,1fr)}
+.topo-cane .topo-map-window{visibility:hidden}
+.topo-cane-card{padding:16px;overflow:auto;background:#102e3b}
+.topo-cane-card dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:7px;margin:10px 0}
+.topo-cane-card dl div{display:grid;gap:4px;padding:8px 10px;background:#0c2430;border-radius:7px}
+.topo-cane-card dt{color:#a6c9d1;font-size:12px}
+.topo-cane-card dd{margin:0;color:#f2fffc;font-size:16px;font-weight:700}
+.topo-cane-card input{max-width:380px}
+@media(max-width:1000px){
+ .sidebar nav{width:100%;min-width:0;max-width:100%;padding-right:max(12px,env(safe-area-inset-right));overscroll-behavior-x:contain;touch-action:pan-x}
+ .sidebar{max-width:100vw}
+ .hud-main-grid{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:620px){
+ .sidebar{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 8px;padding:9px max(11px,env(safe-area-inset-right)) 8px max(11px,env(safe-area-inset-left))}
+ .sidebar .brand{min-width:0;padding:0}
+ .mobile-nav-toggle{display:flex;padding:7px 9px;min-height:42px}
+ .sidebar nav{grid-column:1/-1;margin:4px 0 0;padding-bottom:5px;gap:6px}
+ .sidebar nav.menu-expanded{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible;touch-action:pan-y;padding-right:0}
+ .sidebar nav.menu-expanded button{width:100%;white-space:normal;overflow-wrap:anywhere}
+ .sidebar nav button{min-height:44px;padding:7px 9px;white-space:nowrap}
+ .content{padding:12px}
+ .top{gap:7px;margin-bottom:12px}
+ .top-actions{flex-wrap:wrap;min-width:0;max-width:100%}
+ .top-actions select{min-width:0;max-width:100%}
+ .top-actions .top-context{display:none}
+ .hud-hero{padding:52px 15px 16px;min-height:0;margin-bottom:11px}
+ .hud-hero h2{font-size:clamp(23px,6.7vw,34px);line-height:1.08;overflow-wrap:anywhere}
+ .hud-hero p{margin-bottom:12px}
+ .hud-hero-top{top:9px;left:15px;right:9px}
+ .hud-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .hud-stat{padding:10px;overflow-wrap:anywhere;min-height:95px;min-width:0}
+ .hud-stat strong{font-size:25px}
+ .hud-stat small{flex-wrap:wrap}
+ .hud-next-meta,.hud-readiness-head{flex-wrap:wrap}
+ .topo-tablet-top{gap:5px}
+ .topo-tablet-top .topo-tablet-brand{display:none}
+ .topo-tablet-top select{flex:1 0 125px;width:0;padding:7px;min-width:0}
+ .topo-tablet-top button{padding:0 6px;min-width:40px;font-size:11px}
+ .topo-actionbar{flex-wrap:wrap}
+ .topo-actionbar button{min-height:44px}
+ .topo-actionbar .topo-code-trigger{flex:1 1 90px}
+ .topo-tablet-footer{font-size:10px}
+ .topo-tablet-footer>span:last-child{max-width:100%;white-space:normal}
+ .topo-bath-strip{padding:4px 6px;gap:3px}
+ .topo-map-tools{display:grid;grid-template-columns:repeat(2,auto);gap:4px}
+ .topo-map-tools button{min-width:40px;min-height:40px;padding:0 5px}
+}
+.topo-map-note{pointer-events:none;white-space:pre;color:#fff4bd;font:700 11px/1.17 system-ui;text-shadow:0 1px 3px #000,1px 0 2px #000,-1px 0 2px #000}
+@media(max-width:620px){
+ .sidebar{padding-top:max(9px,env(safe-area-inset-top))}
+ .content{padding-bottom:max(12px,env(safe-area-inset-bottom))}
+}
+.topo-water-dial{display:grid;place-items:center;min-width:40px;height:44px;border:1px solid #446878;border-radius:8px;touch-action:none;user-select:none;cursor:ns-resize;font-size:23px;background:#153b48;color:#e0f9f8}
+.topo-water-dial[aria-disabled=true]{opacity:.55;cursor:default}

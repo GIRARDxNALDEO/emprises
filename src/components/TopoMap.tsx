@@ -2,6 +2,7 @@ import {useEffect,useRef} from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import {fixedAnchorScale,type TopoCoding} from '../lib/topoCodes'
+import {pointLabel,waterSurface} from '../lib/topoBathymetry'
 import {hasGeometry,topoObjects} from '../lib/topoObjects'
 import type {TopoPoint} from '../lib/topoOffline'
 import type {GnssFix} from '../lib/topoNmea'
@@ -12,7 +13,7 @@ const osm='https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
 const ign='https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/jpeg'
 const satellite='https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
 const layerColors=['#ffbf3f','#29ced7','#bb8ffc','#ee796e','#71d786']
-export type TopoBase='plan'|'ortho'|'satellite'
+export type TopoBase='plan'|'ortho'|'satellite'|'none'
 const start:[number,number]=[44.41,4.2]
 
 export function drawTopoSymbol(canvas:HTMLCanvasElement,coding:TopoCoding,preview=false){
@@ -54,9 +55,10 @@ export function drawTopoSymbol(canvas:HTMLCanvasElement,coding:TopoCoding,previe
  context.fill()
 }
 
-export function TopoMap({points,fix,valid,base,projectId,openGroup,recenter,onPoint,overlays,photos,onPhoto,target}:{
+export function TopoMap({points,fix,valid,base,projectId,openGroup,recenter,onPoint,overlays,photos,onPhoto,target,annotationPoints,showMat,showAlti}:{
  points:TopoPoint[];fix:GnssFix|null;valid:boolean;base:TopoBase;projectId:string
  openGroup:string|undefined;recenter:number;onPoint:(point:TopoPoint)=>void
+ annotationPoints:TopoPoint[];showMat:boolean;showAlti:boolean
  overlays:TopoLayer[];photos:TopoPhoto[];onPhoto:(photo:TopoPhoto)=>void;target:StakeTarget|null
 }){
  const host=useRef<HTMLDivElement>(null)
@@ -66,6 +68,7 @@ export function TopoMap({points,fix,valid,base,projectId,openGroup,recenter,onPo
  const overlaysLayer=useRef<L.FeatureGroup|null>(null)
  const photoLayer=useRef<L.LayerGroup|null>(null)
  const stakeLayer=useRef<L.LayerGroup|null>(null)
+ const noteLayer=useRef<L.LayerGroup|null>(null)
  const onPhotoRef=useRef(onPhoto)
  onPhotoRef.current=onPhoto
  const onPointRef=useRef(onPoint)
@@ -84,6 +87,7 @@ export function TopoMap({points,fix,valid,base,projectId,openGroup,recenter,onPo
   photoLayer.current=L.layerGroup().addTo(m)
   stakeLayer.current=L.layerGroup().addTo(m)
   pointsLayer.current=L.layerGroup().addTo(m)
+  noteLayer.current=L.layerGroup().addTo(m)
   positionLayer.current=L.layerGroup().addTo(m)
   const observer=new ResizeObserver(()=>m.invalidateSize({pan:false}))
   observer.observe(host.current)
@@ -94,12 +98,13 @@ export function TopoMap({points,fix,valid,base,projectId,openGroup,recenter,onPo
    map.current=null
    pointsLayer.current=null
    positionLayer.current=null
+   noteLayer.current=null
    overlaysLayer.current=null;photoLayer.current=null;stakeLayer.current=null
   }
  },[])
  useEffect(()=>{
   const m=map.current
-  if(!m)return
+  if(!m||base==='none')return
   const layer=base==='ortho'
    ?L.tileLayer(ign,{attribution:'© IGN Géoplateforme',maxNativeZoom:19,maxZoom:22})
    :base==='satellite'?L.tileLayer(satellite,{attribution:'© Esri, Maxar, Earthstar Geographics',maxNativeZoom:19,maxZoom:22})
@@ -151,6 +156,30 @@ export function TopoMap({points,fix,valid,base,projectId,openGroup,recenter,onPo
   const line=L.polyline([[fix.lat,fix.lon],[target.lat,target.lon]],{color:'#ffca54',weight:3,dashArray:'6 5',interactive:false}).addTo(layer)
   return ()=>{line.remove()}
  },[target,fix])
+
+ useEffect(()=>{
+  const layer=noteLayer.current
+  if(!layer)return
+  layer.clearLayers()
+  if(!showMat&&!showAlti)return
+  for(const p of annotationPoints){
+   const lines:string[]=[]
+   if(showMat)lines.push(pointLabel(p))
+   const altitude=p.z_orthometric_m??p.z_ellipsoid_m
+   if(showAlti&&altitude!==null){
+    const ref=p.z_orthometric_m===null?'h ': ''
+    lines.push(ref+altitude.toFixed(3))
+    const water=waterSurface(p)
+    const surface=water?.ngf??water?.ellipsoid
+    if(surface!=null)lines.push('Eau '+ref+surface.toFixed(3))
+   }
+   if(!lines.length)continue
+   const label=document.createElement('span')
+   label.textContent=lines.join('\n')
+   L.marker([p.lat,p.lon],{interactive:false,keyboard:false,zIndexOffset:200,
+    icon:L.divIcon({html:label,className:'topo-map-note',iconSize:[1,1],iconAnchor:[-12,7]})}).addTo(layer)
+  }
+ },[annotationPoints,showMat,showAlti])
 
  useEffect(()=>{
   const layer=pointsLayer.current,m=map.current
@@ -214,5 +243,5 @@ export function TopoMap({points,fix,valid,base,projectId,openGroup,recenter,onPo
   else if(points.length)map.current.fitBounds(L.latLngBounds(points.map(p=>[p.lat,p.lon])).pad(.2),{maxZoom:19,padding:[42,42]})
   else {const bounds=overlaysLayer.current?.getBounds();if(bounds?.isValid())map.current.fitBounds(bounds,{maxZoom:19,padding:[36,36]})}
  },[recenter,fix,points])
- return <div ref={host} className="topo-map" aria-label="Carte des levés topographiques"/>
+ return <div ref={host} className={'topo-map'+(base==='none'?' topo-map-cad':'')} aria-label="Carte des levés topographiques"/>
 }

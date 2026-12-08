@@ -31,7 +31,7 @@ export function MissionDashboard({orgs,adminOrgIds,onOpen,onRequests,onAffaires}
   setLoading(true);setError('')
   const [aff,mis]=await Promise.all([
    supabase.from('affaires').select('id,organization_id,reference,title,client,commune,status,selected_aircraft_id')
-    .not('status','in','(archivee,supprimee)').order('created_at',{ascending:false}).limit(500),
+    .neq('topo_mode','topo_only').not('status','in','(archivee,supprimee)').order('created_at',{ascending:false}).limit(500),
    supabase.from('missions').select('affaire_id,planned_date,status').not('planned_date','is',null).order('planned_date',{ascending:true}).limit(500)
   ])
   if(aff.error){setError(aff.error.message);setLoading(false);return}

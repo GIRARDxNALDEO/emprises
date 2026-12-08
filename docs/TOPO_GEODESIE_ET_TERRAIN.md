@@ -79,3 +79,15 @@ Dans **Contrôle**, l’administrateur peut créer un chantier TOPO ou paramétr
 **Traçabilité.** Les nouvelles mesures conservent X/Y, Z et sa référence, hauteur d’antenne, hauteurs et altitudes disponibles, satellites, HDOP/VDOP/PDOP, précision H/V, sources, horodatage et trame. Les DOP proviennent des trames GGA/GSA et les précisions métriques du GST correspondant à la même époque. Les mesures historiques gardent leurs cotes et peuvent comporter des champs vides.
 
 Source de la grille intégrée : [IGN – grilles de conversion altimétrique](https://geodesie.ign.fr/grilles-de-conversion).
+
+## Interface TOPO, modules et bathymétrie
+
+Dans **Mes affaires**, l’administrateur choisit le mode **TOPO seul** ou **TOPO + drone** à la création et sélectionne un membre actif de l’organisation. Le mode **TOPO seul** ouvre directement le carnet et masque les écrans du drone pour cette affaire. L’administrateur peut changer le mode depuis les réglages du chantier. Les dossiers existants commencent en mode mixte. Les emprises et missions historiques restent en base si le mode change. Un chargé d’affaires responsable peut continuer à déléguer des accès terrain.
+
+Le bouton **Canne** ouvre une vue compacte avec le matricule, la hauteur de canne, le nombre de points, le fix et les précisions H/V. Le compteur et l’heure du dernier enregistrement local restent visibles pendant le levé. Le compteur distingue les points présents sur la tablette des points en attente de synchronisation. **Dessin seul** coupe les tuiles cartographiques et conserve les couches métier sélectionnées. Le menu **Couches** permet aussi d’afficher les matricules MAT et les altitudes ALTI. L’administrateur y trouve un raccourci direct vers l’import. **Contrôle → Précision exigée** permet de régler le nombre de positions par mesure pour le chantier.
+
+Avec le code **Bathymétrie → Fond de rivière**, poser le pied de la canne sur le fond et relever la hauteur d’eau entre ce pied et la surface, en centimètres. La hauteur verticale de l’antenne est comptée depuis le pied de la canne. Un seul point GNSS est sauvegardé. L’altitude de la surface au même X/Y vaut la cote du fond plus la hauteur d’eau divisée par 100. Le CSV donne les deux cotes et, dans un DXF 3D, la surface calculée figure séparément sur **EAU_SURFACE**. En plan 2D, la valeur reste disponible dans l’annotation **ALTI_SURFACE**. Le préfixe `h` indique une hauteur ellipsoïdale lorsque l’altitude NGF est indisponible.
+
+Dans **Exports**, les entités DXF sont organisées en calques. **MAT** porte les matricules et **ALTI** les cotes. Un matricule automatique est dérivé de l’identifiant du point si l’opérateur ne le renseigne pas. Les symboles métier utilisent leur calque de codification. Il est possible d’inclure les couches de référence visibles, exportées en 2D.
+
+Références de conception : [Tersus Nuwa](https://www.tersus-gnss.com/product/nuwa) pour la carte de terrain et les outils de levé, [IZItopo Field](https://tcract.fr/fr/app/) pour la lecture rapide sur canne. Les symboles Emprises sont dessinés avec leurs propres géométries, ancrées au point mesuré.
