@@ -352,6 +352,7 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
   if(receiverBusy)return
   if(stopSerial.current){setConnection('Déconnecter l’antenne active avant d’en sélectionner une autre.');return}
   setReceiverBusy(true)
+  setConnection('Ouverture du sélecteur ou connexion à la passerelle…')
   if(watchId.current!==null){navigator.geolocation.clearWatch(watchId.current);watchId.current=null}
   lastFixRef.current=null;setLastFix(null)
   try{
@@ -360,7 +361,11 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
     if(status==='GNSS déconnecté'){stopSerial.current=null;lastFixRef.current=null;setLastFix(null)}
    })
    stopSerial.current=stop
-  }catch(e){setConnection(e instanceof Error?e.message:'Connexion antenne impossible')}
+  }catch(e){
+   if(e instanceof DOMException&&e.name==='NotFoundError')setConnection('Aucune antenne sélectionnée. En Bluetooth classique, vérifier que l’antenne est associée dans les réglages du téléphone.')
+   else if(e instanceof DOMException&&(e.name==='SecurityError'||e.name==='NotAllowedError'))setConnection('Le navigateur a refusé le sélecteur GNSS. Vérifier les autorisations Bluetooth du navigateur et réessayer depuis un onglet Chrome sur Android.')
+   else setConnection(e instanceof Error?e.message:'Connexion antenne impossible')
+  }
   finally{setReceiverBusy(false)}
  }
  async function disconnect(){
@@ -792,7 +797,7 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
       <button onClick={()=>setPanel(null)}><Check size={17}/> Revenir à la carte</button>
      </>}
      {panel==='gnss'&&<>
-      <p className="hint">{connection}</p>
+      <p className="hint" role="status">{connection}</p>
       <TopoReceiverForm profiles={receivers} connect={profile=>void connect(profile)} connecting={receiverBusy} save={rows=>{
        setReceivers(rows);void saveTopoSetting('receivers:'+userId,rows).catch(()=>setMessage('Impossible de sauvegarder les profils de cet appareil.'))
       }}/>

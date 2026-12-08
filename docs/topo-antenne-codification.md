@@ -13,6 +13,8 @@ Dans **Connexion antenne**, ajouter un profil avec un nom, un mode de connexion 
 
 Le sélecteur dépend de l’API du navigateur et du transport exposé par le récepteur. Sur iPhone, la PWA reçoit le flux externe par une passerelle WebSocket sécurisée. Une passerelle doit transmettre des trames NMEA 0183 terminées par un saut de ligne. GGA et GST fournissent la position et les précisions requises. Le nom BLE ou les identifiants USB peuvent être affichés quand ils sont disponibles. Le modèle est un champ du profil.
 
+Sur Android, associer l’antenne SPP dans les réglages Bluetooth, libérer la connexion Nuwa, puis utiliser **Choisir une antenne Bluetooth associée**. Le bouton peut être utilisé sans créer de profil. Si la PWA installée ne présente aucun sélecteur, utiliser **Ouvrir Emprises dans Chrome** et vérifier l’autorisation **Appareils à proximité** de Chrome. Pour un équipement BLE, la recherche affiche les appareils détectés, puis la connexion vérifie le service NMEA configuré.
+
 La correction NTRIP est gérée par le récepteur ou par l’outil qui le configure. Vérifier la réception des trames et du statut RTK FIX après avoir libéré la connexion Nuwa.
 
 [Positionnement dans QField](https://docs.qfield.org/fr/how-to/navigation-and-positioning/gnss/) · [Web Serial](https://developer.mozilla.org/en-US/docs/Web/API/Web_Serial_API) · [Connexions TCP et UDP dans Chrome](https://developer.chrome.com/docs/iwa/direct-sockets)

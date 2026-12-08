@@ -5,23 +5,23 @@ export type Receiver = {
  id:string;name:string;model:string;transport:'serial'|'bt'|'ble'|'tcp'|'udp';baud:number;
  endpoint:string;service:string;characteristic:string;
 }
-export const newReceiver=():Receiver=>({
- id:crypto.randomUUID(),name:'',model:'',transport:'serial',baud:115200,endpoint:'',
+export const androidReceiverDevice=()=>/Android/i.test(navigator.userAgent)
+export const newReceiver=(transport:Receiver['transport']=androidReceiverDevice()?'bt':'serial'):Receiver=>({
+ id:crypto.randomUUID(),name:'',model:'',transport,baud:115200,endpoint:'',
  service:'6e400001-b5a3-f393-e0a9-e50e24dcca9e',characteristic:'6e400003-b5a3-f393-e0a9-e50e24dcca9e'
 })
 type BleCharacteristic=EventTarget&{value?:DataView;startNotifications():Promise<unknown>;stopNotifications():Promise<unknown>}
 type BleDevice=EventTarget&{name?:string;gatt?:{connect():Promise<{
  getPrimaryService(uuid:string):Promise<{getCharacteristic(uuid:string):Promise<BleCharacteristic>}>
 }>;disconnect():void}}
-const bluetooth=()=>(navigator as Navigator&{bluetooth?:{requestDevice(o:{filters:{services:string[]}[]}):Promise<BleDevice>}}).bluetooth
+const bluetooth=()=>(navigator as Navigator&{bluetooth?:{requestDevice(o:{acceptAllDevices:true;optionalServices:string[]}):Promise<BleDevice>}}).bluetooth
 export function receiverAvailable(transport:Receiver['transport']){
- if(transport==='ble')return Boolean(bluetooth())
+ if(transport==='ble')return typeof bluetooth()?.requestDevice==='function'
  if(transport==='serial'||transport==='bt')return serialAvailable()
  return typeof WebSocket!=='undefined'
 }
 
 export function validReceiver(profile:Receiver){
- if(!profile.name.trim())return false
  if(profile.transport==='serial'||profile.transport==='bt')return Number.isInteger(profile.baud)&&profile.baud>=1200&&profile.baud<=2000000
  if(profile.transport==='ble')return [profile.service,profile.characteristic].every(v=>/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v))
  try{
@@ -44,13 +44,16 @@ export async function connectReceiver(profile:Receiver,onFix:(fix:GnssFix)=>void
  if(profile.transport==='ble'){
   const api=bluetooth()
   if(!api)throw Error('Recherche BLE indisponible sur ce navigateur.')
-  const device=await api.requestDevice({filters:[{services:[profile.service]}]})
+  const device=await api.requestDevice({acceptAllDevices:true,optionalServices:[profile.service]})
   if(!device.gatt)throw Error('Le récepteur n’expose aucun service BLE.')
   const onDisconnect=()=>onState('GNSS déconnecté')
   device.addEventListener('gattserverdisconnected',onDisconnect)
   try{
    const server=await device.gatt.connect()
-   const service=await server.getPrimaryService(profile.service)
+   const service=await server.getPrimaryService(profile.service).catch(error=>{
+    if(error instanceof DOMException&&error.name==='NotFoundError')throw Error('Cet appareil BLE ne fournit pas le service NMEA configuré. Vérifier son UUID ou utiliser le Bluetooth classique si le récepteur expose un port SPP.')
+    throw error
+   })
    const characteristic=await service.getCharacteristic(profile.characteristic)
    const notification=()=>{if(characteristic.value)ingest(characteristic.value)}
    characteristic.addEventListener('characteristicvaluechanged',notification)

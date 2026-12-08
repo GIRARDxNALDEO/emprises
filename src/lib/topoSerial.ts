@@ -6,12 +6,12 @@ type SerialPortLike={
  open(options:{baudRate:number}):Promise<void>
  close():Promise<void>
 }
-type SerialLike={requestPort(options?:{filters?:{bluetoothServiceClassId:number}[];allowedBluetoothServiceClassIds?:number[]}):Promise<SerialPortLike>}
+type SerialLike={requestPort(options?:{filters?:{bluetoothServiceClassId:string}[]}):Promise<SerialPortLike>}
 function available():SerialLike|null{
  const nav=navigator as Navigator&{serial?:SerialLike}
  return nav.serial??null
 }
-export function serialAvailable(){return Boolean(available())}
+export function serialAvailable(){return typeof available()?.requestPort==='function'}
 /** Connects to a NMEA 0183 stream exposed as a serial COM/USB/Bluetooth RFCOMM port.
  * The receiver must already be configured to emit GGA + GST; no corrections/NTRIP are sent.
  * Returns a stop function; disconnection and page close close the serial port.
@@ -24,7 +24,8 @@ export async function connectTopoSerial(
 ):Promise<()=>Promise<void>>{
  const serial=available()
  if(!serial)throw Error('Web Serial indisponible sur ce navigateur. Utilise Chrome/Edge compatible ou un pont GNSS natif.')
- const port=await serial.requestPort(bluetooth?{filters:[{bluetoothServiceClassId:0x1101}],allowedBluetoothServiceClassIds:[0x1101]}:undefined)
+ const spp='00001101-0000-1000-8000-00805f9b34fb'
+ const port=await serial.requestPort(bluetooth?{filters:[{bluetoothServiceClassId:spp}]}:undefined)
  await port.open({baudRate})
  if(!port.readable){await port.close();throw Error('Le port série ne fournit aucun flux de données.')}
  const reader=port.readable.getReader()
