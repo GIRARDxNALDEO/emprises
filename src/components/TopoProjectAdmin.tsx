@@ -117,13 +117,16 @@ export function TopoProjectAdmin({project,config,organizations,isAdmin,layers,ch
     <label>Référence<input name="reference" required maxLength={80}/></label>
     <label>Nom du chantier<input name="title" required maxLength={200}/></label>
     <label>Commune<input name="commune" maxLength={100}/></label>
-    <SurveyModeSwitch mode={newMode} onChange={setNewMode} disabled={busy}/><button disabled={busy||!org}>Créer le chantier</button>
+    <div className="topo-config-actions">
+     <SurveyModeSwitch mode={newMode} onChange={setNewMode} disabled={busy}/>
+     <button type="submit" disabled={busy||!org}>Créer le chantier</button>
+    </div>
    </form>
   </details>}
   {project&&isAdmin&&<details open><summary>Paramétrage du chantier</summary>
    <SurveyModeSwitch mode={project.topo_mode??'topo_drone'} onChange={mode=>void saveMode(mode)} disabled={busy}/>
    <div className="topo-config-grid">
-    <label>Projection<select value={draft.crs} onChange={e=>setDraft({...draft,crs:e.target.value as HorizontalCrs})}>{CRS_OPTIONS.filter(c=>c.kind==='projected').map(c=><option key={c.code} value={c.code}>{c.label}</option>)}</select></label>
+    <label className="topo-config-wide">Projection<select value={draft.crs} onChange={e=>setDraft({...draft,crs:e.target.value as HorizontalCrs})}>{CRS_OPTIONS.filter(c=>c.kind==='projected').map(c=><option key={c.code} value={c.code}>{c.label}</option>)}</select></label>
     <label>Hauteur d’antenne par défaut (m)<input type="number" step=".001" min="0" max="20" value={draft.antenna_height_m} onChange={e=>setDraft({...draft,antenna_height_m:e.target.valueAsNumber})}/></label>
     <label>Positions par mesure (1 ou 5 à 120)<input type="number" min="1" max="120" value={draft.observations} onChange={e=>setDraft({...draft,observations:e.target.valueAsNumber})}/></label>
     <label>Intervalle minimal (ms)<input type="number" min="200" max="5000" step="100" value={draft.min_interval_ms} onChange={e=>setDraft({...draft,min_interval_ms:e.target.valueAsNumber})}/></label>

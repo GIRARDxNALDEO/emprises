@@ -840,12 +840,14 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
    </div>
   </section>:<>
    <div className="topo-project-toolbar"><label>Chantier actif{projectSelect()}</label>
-    <button onClick={enterField}><MapPin size={17}/> Terrain</button>{onExit&&<button className="ghost" onClick={onExit}>Mes affaires</button>}</div>
+    <div className="topo-toolbar-actions"><button onClick={enterField}><MapPin size={17}/> Terrain</button>{onExit&&<button className="ghost" onClick={onExit}>Mes affaires</button>}</div>
+   </div>
    <div className="topo-field-layout">
     <section className="panel topo-supervision">
      <div className="panel-head"><h3>Mesures terrain</h3><button className="ghost" disabled={offline} onClick={()=>void refreshRemote()}><RefreshCw size={15}/> Actualiser</button></div>
      <div className="topo-point-table">
       <div className="topo-point-head"><span>Objet</span><span>Horodatage</span><span>Précision H / V</span><span>État</span></div>
+      {points.length===0&&<p className="topo-point-empty">Aucune mesure affichée pour ce chantier.</p>}
       {points.map(p=><div key={p.id} className="topo-point-row">
        <span><strong>{p.code}</strong><small>{p.description||codingFor(p).definition.label}</small></span>
        <span>{new Date(p.captured_at).toLocaleString('fr-FR')}</span><span>{metric(p.h_accuracy_m)} / {metric(p.v_accuracy_m)} m</span>

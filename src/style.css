@@ -693,8 +693,8 @@ input::placeholder,textarea::placeholder{color:#648b9a}
 .topo-network{display:flex;gap:8px;align-items:center;padding:11px 15px;border-radius:12px;background:#1a6157bd;border:1px solid #4baf9c5e;font-weight:700;font-size:12px;white-space:nowrap;color:#c1fff1}
 .topo-network.offline{background:#5b432caa;border-color:#a57b45;color:#fce0b1}
 .topo-project-toolbar{display:flex;align-items:end;justify-content:space-between;gap:14px;flex-wrap:wrap;background:#0d2b3a;border:1px solid #3b586565;padding:15px;border-radius:14px}
-.topo-project-toolbar>label{display:grid;gap:7px;flex:1;min-width:245px;color:#a6cbd3;font-size:12px;font-weight:700}
-.topo-project-toolbar select{max-width:720px;min-height:48px}
+.topo-project-toolbar>label{display:grid;gap:7px;flex:1 1 245px;min-width:0;color:#a6cbd3;font-size:12px;font-weight:700}
+.topo-project-toolbar select{width:100%;min-width:0;min-height:48px}
 .topo-toolbar-actions,.topo-device-buttons,.topo-sync-actions{display:flex;gap:9px;flex-wrap:wrap}
 .topo-toolbar-actions button{min-height:46px;padding:12px 16px;font-size:12px}
 .topo-field-layout{display:grid;grid-template-columns:minmax(320px,.82fr) minmax(340px,1.18fr);gap:20px;align-items:start}
@@ -732,9 +732,11 @@ input::placeholder,textarea::placeholder{color:#648b9a}
 .topo-sync-actions button{font-size:12px}
 .topo-message{padding:14px 18px;background:#123d3b;border:1px solid #408e7f;color:#b2f6d8;border-radius:10px;font-size:12px}
 .topo-technical{display:flex;align-items:start;gap:10px;background:#342e28;border:1px solid #98774c;border-radius:12px;padding:15px 18px;font-size:11px;line-height:1.7;color:#e5cbaa;margin:0}
+.topo-supervision .panel-head{flex-wrap:wrap}
 .topo-supervision .panel-head h3,.topo-policy h3{font-size:17px}
 .topo-point-table{display:grid;gap:6px;margin:15px 0;max-height:70vh;overflow:auto}
-.topo-point-head,.topo-point-row{display:grid;grid-template-columns:1.1fr 1.4fr .65fr .7fr;gap:12px;align-items:center;padding:13px 10px}
+.topo-point-head,.topo-point-row{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1.4fr) minmax(0,.8fr) minmax(0,.7fr);gap:10px;align-items:center;padding:13px 10px;overflow-wrap:anywhere}
+.topo-point-empty{margin:0;padding:13px 10px;color:#a6cbd3;font-size:12px}
 .topo-point-head{background:#164151;color:#a4d5d9;font-size:10px;font-weight:850;letter-spacing:.08em;text-transform:uppercase}
 .topo-point-row{background:#0d2c3b;border:1px solid #ffffff15;border-radius:8px;font-size:11px}
 .topo-point-row>span:first-child{display:grid;gap:5px}.topo-point-row strong{color:#eaf9f8}.topo-point-row small{color:#84b1bb}
@@ -833,9 +835,15 @@ input::placeholder,textarea::placeholder{color:#648b9a}
 .topo-photo-view{margin:12px 0}
 .topo-photo-view img{display:block;max-height:40vh;width:100%;object-fit:contain}
 .topo-photo-view figcaption{font-size:12px;overflow-wrap:anywhere}
-.topo-config-grid{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));align-items:end}
+.topo-config-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(174px,100%),1fr));align-items:end;margin-top:12px}
+.topo-config-grid>label{margin:0;min-width:0;overflow-wrap:anywhere}
+.topo-policy input,.topo-policy select{max-width:100%;min-width:0}
+.topo-config-wide,.topo-config-actions{grid-column:1/-1}
+.topo-config-actions{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px}
+.topo-config-actions button{min-height:44px;max-width:100%}
 .topo-management details+details{margin-top:16px}
 .topo-management summary{cursor:pointer;font-weight:700;color:#e5f4f4}
+.topo-management summary+.survey-mode{margin-top:8px}
 .topo-layer-row{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;overflow-wrap:anywhere}
 .topo-stake-values{font-variant-numeric:tabular-nums;color:#ffdf9a}
 @media(max-width:620px){
@@ -858,7 +866,8 @@ input::placeholder,textarea::placeholder{color:#648b9a}
 .geometry-mode button:not(.selected){background:#173340;color:#d2e8e9}
 .affair-module-bar,.affair-mode-field{display:flex;flex-wrap:wrap;align-items:center;gap:9px}
 .affair-mode-field{align-items:flex-start;flex-direction:column;font-size:12px;color:#b8d5dc}
-.survey-mode{min-height:44px;white-space:nowrap;justify-content:flex-start}
+.survey-mode{min-height:44px;max-width:100%;min-width:0;justify-content:flex-start;text-align:left}
+.survey-mode-label{min-width:0;overflow-wrap:anywhere}
 .survey-mode-track{position:relative;width:35px;height:20px;border-radius:20px;background:#385564;border:1px solid #76949e;flex:none}
 .survey-mode-track i{position:absolute;height:14px;width:14px;left:2px;top:2px;border-radius:50%;background:#e5f5f4}
 .survey-mode[aria-checked=true] .survey-mode-track{background:#157d79}
