@@ -38,3 +38,24 @@
 - EPSG horizontal, import manuel de RAF20.tac, correction bilinéaire, traçabilité et export CSV.
 - Le viewer LAS/LAZ avec mesure et coupe demeure à concevoir et N'EST PAS inclus dans cette préversion.
 - Les migrations 015 et 016 doivent être appliquées manuellement dans Supabase, elles ne sont pas exécutées automatiquement par GitHub Pages.
+
+## Tablette terrain, bibliothèque et DAO
+
+Depuis **TOPO → Terrain**, la barre basse affiche le code de l’objet et la commande de levé. Le badge GNSS ouvre les seuils et paramètres du récepteur. Les boutons sur la carte changent le fond ou recentrent la vue. L’icône réseau ouvre la synchronisation et les exports.
+
+| Géométrie | Saisie terrain |
+| --- | --- |
+| Point | Une mesure. Pour une pièce, viser le point de référence défini par le symbole. |
+| Paire | Deux mesures. Chambre télécom : angles opposés d’un rectangle aligné sur le plan. Largeur de mur : une mesure sur chaque face. |
+| Ligne | Deux sommets ou plus, dans l’ordre du tracé. Lever séparément les lignes de haut et de pied de mur ou de bordure. |
+| Polygone | Trois sommets ou plus, dans l’ordre du contour. La fermeture est automatique, sans reprise du premier point. |
+
+Pour une ligne ou un polygone, utiliser **Terminer** avant de commencer l’objet suivant. Un objet en cours est repris sur le même appareil à la réouverture du chantier. Une interruption conserve les mesures déjà effectuées. La carte et le DXF ne dessinent un objet que si le nombre minimal et la séquence de sommets sont disponibles. La liste et le CSV conservent les mesures même en cas de tracé incomplet.
+
+Dans **Contrôle → Bibliothèque de codes et autoshapes**, télécharger la bibliothèque active comme modèle. Importer un JSON contenant `version: 1` et un tableau `codes`. Chaque code associe `code`, `label`, `family`, `geometry` (`point`, `pair`, `line` ou `polygon`), `color` (hexadécimal) et `layer` (calque DAO). Un code ponctuel peut contenir `shape.paths`, une liste de tracés `{"points":[[x,y],…],"closed":true}`. Les coordonnées locales sont en mètres. L’origine `[0,0]` représente le point levé. Positionner le dessin autour de cette origine selon la référence terrain de la pièce. Pour un symbole à DN variable, renseigner `shape.referenceDn` et `shape.defaultDn` en millimètres. L’échelle en DAO vaut DN mesuré / DN de référence, avec rotation autour de l’origine. Exemple pour un Té : le DN200 est à l’échelle 1,6 en prenant le DN125 comme référence.
+
+Les formes livrées sont des exemples modifiables. L’import par un administrateur publie les personnalisations pour son organisation. Les objets enregistrent une copie de leur définition à l’acquisition et restent lisibles si la bibliothèque évolue.
+
+Le **DXF ZWCAD** contient un calque de points mesurés, les blocs et polylignes sur leurs calques métier et les largeurs de mur annotées. Le plan est en mètres dans la projection choisie. Pour le DXF 3D, chaque mesure doit avoir une altitude NGF vérifiée. Le contour reconstruit d’une chambre télécom reste en 2D et ses deux angles mesurés figurent dans le calque de points en 3D. Le CSV conserve les coordonnées et la provenance verticale des acquisitions.
+
+La synchronisation des nouveaux codes, la bibliothèque partagée et la correction des codes synchronisés requièrent `202612080017_topo_coding.sql` dans Supabase, après la création du module TOPO par la migration 016.

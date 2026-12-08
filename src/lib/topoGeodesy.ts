@@ -49,7 +49,7 @@ export function parseRaf20Tac(text:string,filename:string,hash:string):RafGrid{
  // Official .tac is north-to-south sequential pairs (correction in metres,
  // quality / precision code) with arbitrary line wraps, NOT one raster row
  // per text line. Quality code 99 is an out-of-domain mask: never interpolate.
- const tokens=lines.join(' ').trim().split(/\\s+/)
+ const tokens=lines.join(' ').trim().split(/\s+/)
  if(tokens.length!==nx*ny*2)throw Error('Grille RAF20 tronquée ou format inattendu : '+tokens.length+' valeurs, '+(nx*ny*2)+' attendues')
  for(let row=0;row<ny;row++)for(let col=0;col<nx;col++){
   const index=(row*nx+col)*2
