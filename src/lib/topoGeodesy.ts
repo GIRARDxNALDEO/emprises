@@ -33,7 +33,7 @@ export function projectTopo(lon:number,lat:number,code:HorizontalCrs):{x:number,
 }
 export type RafGrid={
  name:'RAF20',hash:string,west:number,east:number,south:number,north:number,dx:number,dy:number,nx:number,ny:number,
- values:Float32Array,sourceFilename:string
+ values:Float32Array,valid:Uint8Array,sourceFilename:string
 }
 export function parseRaf20Tac(text:string,filename:string,hash:string):RafGrid{
  if(text.length>20_000_000)throw Error('La grille dépasse la limite de taille autorisée')
@@ -45,20 +45,21 @@ export function parseRaf20Tac(text:string,filename:string,hash:string):RafGrid{
  const nx=Math.round((east-west)/dx)+1,ny=Math.round((north-south)/dy)+1
  if(nx<2||ny<2||nx*ny>2_000_000)throw Error('Dimensions RAF20 incohérentes')
  const values=new Float32Array(nx*ny)
- // Official RAF20.tac rows start at the northern-most latitude and contain
- // pairs: correction (m), precision (cm). Interpolation accesses south-first.
- let row=0
- for(const raw of lines){
-  const line=raw.trim()
-  if(!line)continue
-  if(row>=ny)break
-  const cells=line.split(/\s+/).map(Number)
-  if(cells.length!==nx*2||cells.some(n=>!Number.isFinite(n)))throw Error('Format RAF20 inattendu : il faut '+nx+' couples correction/précision par ligne')
-  for(let col=0;col<nx;col++)values[(ny-1-row)*nx+col]=cells[col*2]
-  row++
+ const valid=new Uint8Array(nx*ny)
+ // Official .tac is north-to-south sequential pairs (correction in metres,
+ // quality / precision code) with arbitrary line wraps, NOT one raster row
+ // per text line. Quality code 99 is an out-of-domain mask: never interpolate.
+ const tokens=lines.join(' ').trim().split(/\\s+/)
+ if(tokens.length!==nx*ny*2)throw Error('Grille RAF20 tronquée ou format inattendu : '+tokens.length+' valeurs, '+(nx*ny*2)+' attendues')
+ for(let row=0;row<ny;row++)for(let col=0;col<nx;col++){
+  const index=(row*nx+col)*2
+  const correction=Number(tokens[index]),quality=Number(tokens[index+1])
+  if(!Number.isFinite(correction)||!Number.isFinite(quality))throw Error('Valeur RAF20 invalide')
+  const target=(ny-1-row)*nx+col
+  values[target]=correction
+  valid[target]=quality===99?0:1
  }
- if(row!==ny)throw Error('Grille RAF20 tronquée : '+row+' / '+ny+' lignes')
- return {name:'RAF20',hash,west,east,south,north,dx,dy,nx,ny,values,sourceFilename:filename}
+ return {name:'RAF20',hash,west,east,south,north,dx,dy,nx,ny,values,valid,sourceFilename:filename}
 }
 export function raf20At(grid:RafGrid,lon:number,lat:number):number|null{
  if(!Number.isFinite(lon)||!Number.isFinite(lat)||lon<grid.west||lon>grid.east||lat<grid.south||lat>grid.north)return null
@@ -67,6 +68,7 @@ export function raf20At(grid:RafGrid,lon:number,lat:number):number|null{
  const j=Math.min(grid.ny-2,Math.max(0,Math.floor(fy)))
  const u=Math.min(1,Math.max(0,fx-i)),v=Math.min(1,Math.max(0,fy-j))
  const at=(x:number,y:number)=>grid.values[y*grid.nx+x]
+ if(!grid.valid[j*grid.nx+i]||!grid.valid[j*grid.nx+i+1]||!grid.valid[(j+1)*grid.nx+i]||!grid.valid[(j+1)*grid.nx+i+1])return null
  const correction=(1-u)*(1-v)*at(i,j)+u*(1-v)*at(i+1,j)+(1-u)*v*at(i,j+1)+u*v*at(i+1,j+1)
  return Number.isFinite(correction)?correction:null
 }
