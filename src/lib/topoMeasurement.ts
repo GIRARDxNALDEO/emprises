@@ -3,7 +3,7 @@ import {altitudeNgf,projectTopo,type HorizontalCrs,type RafGrid} from './topoGeo
 
 export type TopoProjectConfig={
  affaire_id:string; crs:HorizontalCrs; reference_verified:boolean; antenna_height_m:number;
- observations:number; min_interval_ms:number; target_tolerance_m:number
+ symbol_library?:unknown; observations:number; min_interval_ms:number; target_tolerance_m:number
 }
 export const projectDefaults:Omit<TopoProjectConfig,'affaire_id'>={
  crs:'EPSG:9794',reference_verified:false,antenna_height_m:0,observations:1,min_interval_ms:1000,target_tolerance_m:.05

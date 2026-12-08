@@ -32,3 +32,16 @@ export function hasGeometry(object: TopoObject) {
 export function oppositeCorners<T extends {x:number;y:number}>(a:T,b:T){
  return [{x:a.x,y:a.y},{x:b.x,y:a.y},{x:b.x,y:b.y},{x:a.x,y:b.y}]
 }
+
+export function orientPair(coding:TopoCoding, a:{x:number;y:number}, b:{x:number;y:number}){
+ const shape=coding.definition.shape
+ if(!shape?.anchors||shape.anchors.length!==2)return null
+ const [[x,y],[u,v]]=shape.anchors
+ const sx=u-x,sy=v-y,den=sx*sx+sy*sy
+ const dx=b.x-a.x,dy=b.y-a.y
+ if(den===0||!(dx||dy))return null
+ const real=(dx*sx+dy*sy)/den,imaginary=(dy*sx-dx*sy)/den
+ return shape.paths.map(path=>({...path,points:path.points.map(([px,py])=>({
+  x:a.x+real*(px-x)-imaginary*(py-y),y:a.y+imaginary*(px-x)+real*(py-y)
+ }))}))
+}

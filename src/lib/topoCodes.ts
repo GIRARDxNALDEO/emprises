@@ -1,6 +1,6 @@
 export type Geometry = 'point' | 'pair' | 'line' | 'polygon'
 export type ShapePath = {points: [number, number][]; closed?: boolean}
-export type TopoShape = {paths: ShapePath[]; referenceDn?: number; defaultDn?: number}
+export type TopoShape = {paths: ShapePath[]; referenceDn?: number; defaultDn?: number; anchors?: [number,number][]}
 export type TopoCode = {
  code: string
  label: string
@@ -8,6 +8,7 @@ export type TopoCode = {
  geometry: Geometry
  color: string
  layer: string
+ covadis?: {code:string; asset:string; layer:string}
  shape?: TopoShape
 }
 export type TopoCoding = {definition: TopoCode; dn: number | null; rotation: number}
@@ -102,6 +103,11 @@ export const TOPO_CODES: TopoCode[] = [
  code('Végétation','#4da348','VEG_MASS','Massif planté','polygon'),
  code('Bâti','#bb795e','BAT_EMPR','Emprise du bâtiment','polygon'),
  code('Bâti','#bb795e','BAT_SEUIL','Seuil','point',{paths:[diamond]}),
+ code('Mobilier urbain','#e2a479','MOB_BANC','Banc','pair',{paths:[path([[-.5,-.17],[.5,-.17],[.5,.17],[-.5,.17]],true),path([[-.5,.06],[.5,.06]])],anchors:[[-.5,0],[.5,0]]}),
+ code('Mobilier urbain','#e2a479','MOB_CORB','Corbeille','point',{paths:[ring(.3),ring(.18)]}),
+ code('Mobilier urbain','#e2a479','MOB_VELO','Arceau vélo','point',{paths:[path([[-.4,-.14],[-.4,.15],[-.3,.24],[.3,.24],[.4,.15],[.4,-.14]])]}),
+ code('Mobilier urbain','#e2a479','MOB_POT','Potelet','point',{paths:[ring(.22),diamond]}),
+ code('GCP','#c06cff','DRTK','Station DJI D-RTK 2','point',{paths:[path([[0,.57],[-.5,-.31],[.5,-.31]],true),ring(.21),...cross]}),
  code('GCP','#ef7964','GCP','Point de contrôle drone (GCP)','point',{paths:[ring(.4),...cross]}),
  code('Topo','#478f99','REF','Point de référence topo','point',{paths:[ring(.3),...cross]}),
  code('Topo','#478f99','TN','Point de terrain naturel','point',{paths:cross}),
@@ -109,6 +115,49 @@ export const TOPO_CODES: TopoCode[] = [
  code('Topo','#478f99','TAL_B','Pied de talus','line'),
  code('Topo','#478f99','DIV','Point divers','point',{paths:[diamond]})
 ]
+// Mapping recovered from the validated Nuwa/Covadis V4 table. Assets are identifiers.
+const nuwa = [
+ ['T01Z','GCP','T010','TOPO GCP','GCP','point','GCP'],
+ ['T02Z','AXE voirie','','AXE DE ROUTE','VOI_AXE','line','VOI_AXE'],
+ ['T03Z','Bordure trottoir gauche','BordureTrottoir.syl','TROTTOIR','VOI_BOR_H','line','VOI_BOR_H'],
+ ['T04Z','Bordure trottoir droite','BordureTrottoir.syl','TROTTOIR','VOI_BOR_H','line',''],
+ ['T05Z','Chaussee','','BORD ROUTE','VOI_BORD','line','VOI_BORD'],
+ ['T06Z','Trottoir','BordureTrottoir.syl','TROTTOIR','VOI_TROT','line','VOI_TROT'],
+ ['T07Z','Accotement','','BORD ROUTE','VOI_ACC','line','VOI_ACC'],
+ ['T08Z','Fosse','','FOND DE FOSSE','EP_FOS','line','EP_FOS'],
+ ['T09Z','Talus','','HAUT DE TALUS','TAL_H','line','TAL_H'],
+ ['T10Z','Mur de soutenement','Mur_Dur.sym','MUR DUR','MUR_HAUT','line','MUR_HAUT'],
+ ['T11Z','Cloture','Mur_Grille.syg','CLOTURE','MUR_CLOT','line','MUR_CLOT'],
+ ['T12Z','Emprise batiment','Bati.syl','BATIMENT','BAT_EMPR','line',''],
+ ['T13Z','Regard EU','GU03','Eaux Usees','EU_REG','point','EU_REG'],
+ ['T14Z','Regard EP','GW05','Eau Pluviale','EP_REG','point','EP_REG'],
+ ['T15Z','Bouche a cle Eau potable','a010','Eau Potable','AEP_VAN','point',''],
+ ['T16Z','Poteau EDF','E004','EDF','ELE_POT','point','ELE_POT'],
+ ['T17Z','Poteau Telecom','P001','PTT','ELE_POT','point',''],
+ ['T18Z','Chambre Telecom','GD01','PTT','TEL_BOR','point',''],
+ ['T19Z','Candelabre','L003','Eclairage','ECL_CAN','point','ECL_CAN'],
+ ['T20Z','Borne incendie','A004','Eau Potable','AEP_PI','point','AEP_PI'],
+ ['T21Z','Coffret Gaz','GE20','Gaz','ELE_COF','point',''],
+ ['T22Z','Trappe divers reseaux','GD01','Plaques','DIV','point',''],
+ ['T23Z','Arbre isole','V017','Vegetation','VEG_ARB','point','VEG_ARB'],
+ ['T24Z','Haie','','HAIE','VEG_HAIE','line','VEG_HAIE'],
+ ['T25Z','Mobilier urbain','M012','Mobilier Urbain','MOB_POT','point',''],
+ ['T26Z','Panneau signalisation','R023','Signalisation','SIG_PAN','point','SIG_PAN'],
+ ['T27Z','Marquage au sol','','MARQUAGE AU SOL','VOI_AXE','line',''],
+ ['T28Z','Limite propriete','','PARCELLAIRE','VOI_TROT','line',''],
+ ['T29Z','Repere topo','T021','Nivellement','REF','point','REF']
+] as const
+for(const [key,label,asset,layer,template,geometry,alias] of nuwa){
+ const model=TOPO_CODES.find(item=>item.code===template)!
+ const covadis={code:key,asset,layer}
+ if(alias){
+  const equivalent=TOPO_CODES.find(item=>item.code===alias)
+  if(equivalent)equivalent.covadis=covadis
+ }
+ const family=key==='T25Z'?'Mobilier urbain':key==='T17Z'||key==='T18Z'?'Télécom':key==='T21Z'?'Gaz':model.family
+ const shape=geometry==='point'?(key==='T18Z'?{paths:[square,path([[-.34,0],[.34,0]])]}:model.shape):undefined
+ TOPO_CODES.push({code:key,label,family,geometry,color:model.color,layer:'TOPO_'+key,covadis,shape})
+}
 const base = new Map(TOPO_CODES.map(item => [item.code,item]))
 export const defaultCode = (key: string) => base.get(key)
 export const mergeLibrary = (custom: TopoCode[]) => [...new Map([...TOPO_CODES,...custom].map(item => [item.code,item])).values()]
@@ -133,10 +182,15 @@ export function parseTopoLibrary(input: unknown): TopoCode[] {
    typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color) ||
    typeof layer !== 'string' || !/^[A-Za-z0-9_-]{1,60}$/.test(layer) ||
    typeof geometry !== 'string' || !Object.hasOwn(GEOMETRY_LABEL,geometry)) throw Error('Définition invalide pour '+code)
-  if(code==='BATH_FOND'&&geometry!=='point')throw Error('Le fond bathymétrique doit rester un monopoint.')
+  if(['BATH_FOND','DRTK'].includes(code)&&geometry!=='point')throw Error('Ce code doit rester un monopoint.')
   const definition: TopoCode = {code,label:label.trim(),family:family.trim(),color,layer,geometry:geometry as Geometry}
+  if(record(entry.covadis)&&typeof entry.covadis.code==='string'&&/^T[0-9]{2}Z$/.test(entry.covadis.code)&&
+   typeof entry.covadis.asset==='string'&&/^[A-Za-z0-9_.-]{0,40}$/.test(entry.covadis.asset)&&
+   typeof entry.covadis.layer==='string'&&/^[A-Za-z0-9 _-]{1,60}$/.test(entry.covadis.layer)){
+   definition.covadis={code:entry.covadis.code,asset:entry.covadis.asset,layer:entry.covadis.layer}
+  }
   if (shape === undefined) return definition
-  if (geometry !== 'point' || !record(shape) || !Array.isArray(shape.paths) || !shape.paths.length || shape.paths.length > 24) {
+  if ((geometry !== 'point' && geometry !== 'pair') || !record(shape) || !Array.isArray(shape.paths) || !shape.paths.length || shape.paths.length > 24) {
    throw Error('Autoshape invalide pour '+code)
   }
   const paths = shape.paths.map((line: unknown): ShapePath => {
@@ -147,11 +201,30 @@ export function parseTopoLibrary(input: unknown): TopoCode[] {
     return [xy[0],xy[1]]
    })}
   })
+  let anchors:TopoShape['anchors']
+  if(geometry==='pair'){
+   if(!Array.isArray(shape.anchors)||shape.anchors.length!==2)throw Error('Deux ancrages distincts sont requis pour '+code)
+   anchors=shape.anchors.map((xy:unknown)=>{
+    if(!Array.isArray(xy)||xy.length!==2||!numberIn(xy[0],-100,100)||!numberIn(xy[1],-100,100))throw Error('Ancrage invalide pour '+code)
+    return [xy[0],xy[1]]
+   })
+   if(Math.hypot(anchors[1][0]-anchors[0][0],anchors[1][1]-anchors[0][1])<.00001)throw Error('Les deux ancrages doivent être distincts.')
+  }
   const {referenceDn,defaultDn} = shape
   if ((referenceDn !== undefined || defaultDn !== undefined) &&
    (!numberIn(referenceDn,1,10000) || !numberIn(defaultDn,1,10000) || !Number.isInteger(referenceDn) || !Number.isInteger(defaultDn))) {
    throw Error('DN de référence et DN par défaut invalides pour '+code)
   }
-  return {...definition,shape:{paths,...(typeof referenceDn === 'number' && typeof defaultDn === 'number' ? {referenceDn,defaultDn} : {})}}
+  return {...definition,shape:{paths,...(anchors?{anchors}:{}),...(typeof referenceDn === 'number' && typeof defaultDn === 'number' ? {referenceDn,defaultDn} : {})}}
  })
+}
+
+export type ProjectLibrary={version:1;codes:TopoCode[];hidden:string[]}
+export const emptyProjectLibrary:ProjectLibrary={version:1,codes:[],hidden:[]}
+export function projectLibrary(value:unknown):ProjectLibrary{
+ if(!record(value))return emptyProjectLibrary
+ try{
+  return {version:1,codes:parseTopoLibrary(value),hidden:Array.isArray(value.hidden)?value.hidden.filter((key):key is string=>
+   typeof key==='string'&&/^[A-Z0-9_]{2,40}$/.test(key)&&!['DRTK','BATH_FOND'].includes(key)):[]}
+ }catch{return emptyProjectLibrary}
 }

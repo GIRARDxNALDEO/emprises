@@ -1,11 +1,12 @@
 import {NmeaDecoder,type GnssFix} from './topoNmea'
 
 type SerialPortLike={
+ getInfo?():{usbVendorId?:number;usbProductId?:number;bluetoothServiceClassId?:string|number}
  readable:ReadableStream<Uint8Array>|null
  open(options:{baudRate:number}):Promise<void>
  close():Promise<void>
 }
-type SerialLike={requestPort(options?:{filters?:unknown[]}):Promise<SerialPortLike>}
+type SerialLike={requestPort(options?:{filters?:{bluetoothServiceClassId:number}[];allowedBluetoothServiceClassIds?:number[]}):Promise<SerialPortLike>}
 function available():SerialLike|null{
  const nav=navigator as Navigator&{serial?:SerialLike}
  return nav.serial??null
@@ -18,18 +19,21 @@ export function serialAvailable(){return Boolean(available())}
 export async function connectTopoSerial(
  onFix:(fix:GnssFix)=>void,
  onState:(state:string)=>void,
- baudRate=115200
+ baudRate=115200,
+ bluetooth=false
 ):Promise<()=>Promise<void>>{
  const serial=available()
  if(!serial)throw Error('Web Serial indisponible sur ce navigateur. Utilise Chrome/Edge compatible ou un pont GNSS natif.')
- const port=await serial.requestPort()
+ const port=await serial.requestPort(bluetooth?{filters:[{bluetoothServiceClassId:0x1101}],allowedBluetoothServiceClassIds:[0x1101]}:undefined)
  await port.open({baudRate})
- if(!port.readable)throw Error('Le port série ne fournit aucun flux de données.')
+ if(!port.readable){await port.close();throw Error('Le port série ne fournit aucun flux de données.')}
  const reader=port.readable.getReader()
  const decoder=new TextDecoder()
  const parser=new NmeaDecoder()
  let active=true,buffer=''
- onState('GNSS connecté · attente de trames NMEA GGA/GST')
+ const info=port.getInfo?.()
+ const ids=info?.usbVendorId!=null&&info.usbProductId!=null?` · USB ${info.usbVendorId.toString(16)}:${info.usbProductId.toString(16)}`:''
+ onState('GNSS connecté'+ids+' · attente de trames NMEA GGA/GST')
  const stop=async()=>{
   if(!active)return
   active=false

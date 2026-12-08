@@ -1,11 +1,11 @@
-import {DxfWriter,LWPolylineFlags,PolylineFlags,Units,point2d,point3d} from '@tarikjabiri/dxf'
-import {fixedAnchorScale} from './topoCodes'
+import {DxfWriter,HatchBoundaryPaths,HatchPolylineBoundary,HatchPredefinedPatterns,pattern,LWPolylineFlags,PolylineFlags,Units,point2d,point3d} from '@tarikjabiri/dxf'
+import {defaultCode,fixedAnchorScale} from './topoCodes'
 import {projectTopo,type HorizontalCrs} from './topoGeodesy'
 import type {TopoPoint} from './topoOffline'
 import {pointLabel,waterSurface} from './topoBathymetry'
 import type {Geometry,Position} from 'geojson'
 import type {TopoLayer} from './topoLayers'
-import {hasGeometry,oppositeCorners,topoObjects} from './topoObjects'
+import {hasGeometry,oppositeCorners,orientPair,topoObjects} from './topoObjects'
 
 import {CAD_LAYERS,type CadLayer} from './topoCadOptions'
 
@@ -74,14 +74,16 @@ export function buildTopoDxf(points: TopoPoint[], crs: HorizontalCrs, withNgf: b
   }
   references.forEach((reference,index)=>{
    const name='REF_'+(index+1)+'_'+reference.label.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9_-]/gi,'_').slice(0,55)
-   addLayer(name,'#9babc1')
+   addLayer(name,reference.style?.stroke??'#9babc1')
    reference.data.features.forEach(f=>{if(f.geometry)drawReference(f.geometry,name)})
   })
  }
 
  for(const object of enabled.has('symbols')?topoObjects(points):[]){
   const {points:p,coding}=object
-  const {code,layer,shape,geometry,color}=coding.definition
+  const {code,shape,geometry,color}=coding.definition
+  const covadis=coding.definition.covadis??defaultCode(code)?.covadis
+  const layer=covadis?.layer??coding.definition.layer
   const coords=p.map(xy)
   if(!hasGeometry(object)) continue
   addLayer(layer,color)
@@ -92,7 +94,8 @@ export function buildTopoDxf(points: TopoPoint[], crs: HorizontalCrs, withNgf: b
    const shapeKey=code+JSON.stringify(shape.paths)
    let name=blockNames.get(shapeKey)
    if(!name){
-    name='TOPO_'+code+'_'+(blockNames.size+1)
+    const asset=covadis?.asset
+    name=asset&&!asset.includes('.')&&![...blockNames.values()].some(n=>n.toUpperCase()===asset.toUpperCase())?asset:'TOPO_'+code+'_'+(blockNames.size+1)
     blockNames.set(shapeKey,name)
     const block=writer.addBlock(name)
     for(const path of shape.paths){
@@ -109,9 +112,23 @@ export function buildTopoDxf(points: TopoPoint[], crs: HorizontalCrs, withNgf: b
    const length=Math.hypot(coords[1].x-coords[0].x,coords[1].y-coords[0].y)
    writer.addText(point3d((coords[0].x+coords[1].x)/2,(coords[0].y+coords[1].y)/2,(z(p[0])+z(p[1]))/2),.15,`${length.toFixed(2)} m`,options)
   }
+  const oriented=geometry==='pair'?orientPair(coding,coords[0],coords[1]):null
+  if(oriented){
+   for(const path of oriented)writer.addLWPolyline(path.points.map(({x,y})=>({point:point2d(x,y)})),
+    {...options,elevation:withNgf?(z(p[0])+z(p[1]))/2:0,flags:path.closed?LWPolylineFlags.Closed:LWPolylineFlags.None})
+   continue
+  }
+  if(code==='MUR_EMPR'&&geometry==='polygon'){
+   const boundary=new HatchBoundaryPaths()
+   boundary.addPolylineBoundary(new HatchPolylineBoundary(coords.map(({x,y})=>({x,y}))))
+   writer.addHatch(boundary,pattern({name:HatchPredefinedPatterns.ANSI31,scale:.1}),options)
+  }
   // With two diagonal shots the remaining chamber corners have no measured elevation.
   if(geometry==='pair'&&code==='TEL_CHB'){
-   writer.addLWPolyline(oppositeCorners(coords[0],coords[1]).map(({x,y})=>({point:point2d(x,y)})),{...options,flags:LWPolylineFlags.Closed})
+   const corners=oppositeCorners(coords[0],coords[1])
+   const elevation=(z(p[0])+z(p[1]))/2
+   writer.addLWPolyline(corners.map(({x,y})=>({point:point2d(x,y)})),{...options,elevation,flags:LWPolylineFlags.Closed})
+   writer.addLine(point3d(corners[0].x,(corners[0].y+corners[2].y)/2,elevation),point3d(corners[2].x,(corners[0].y+corners[2].y)/2,elevation),options)
   }else if(withNgf){
    writer.addPolyline3D(coords.map(({x,y},i)=>({point:point3d(x,y,z(p[i]))})),{
     ...options,flags:geometry==='polygon'?PolylineFlags.Closed|PolylineFlags.Polyline3D:PolylineFlags.Polyline3D})

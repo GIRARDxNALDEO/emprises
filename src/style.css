@@ -948,3 +948,20 @@ input::placeholder,textarea::placeholder{color:#648b9a}
 }
 .topo-water-dial{display:grid;place-items:center;min-width:40px;height:44px;border:1px solid #446878;border-radius:8px;touch-action:none;user-select:none;cursor:ns-resize;font-size:23px;background:#153b48;color:#e0f9f8}
 .topo-water-dial[aria-disabled=true]{opacity:.55;cursor:default}
+
+.topo-drtk{display:grid;gap:8px;padding:12px;border:1px solid #aa66d9;border-radius:10px}
+.topo-drtk dl{display:grid;gap:6px;margin:0}
+.topo-drtk dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.topo-switch-notice{margin:0 10px 6px;padding:8px 12px;border:1px solid #53b4a9;border-radius:8px;background:#153b43;color:#effffd;font-size:13px}
+.topo-library-editor{display:grid;gap:12px}
+.topo-symbol-pad{width:min(100%,260px);aspect-ratio:1;background:#0a1a24;border:1px solid #688592;border-radius:8px;touch-action:none;cursor:crosshair}
+.topo-shot-progress{display:flex;flex-wrap:wrap;gap:7px}
+.topo-shot-progress span{padding:5px 8px;border:1px solid #647c87;border-radius:6px}
+.topo-shot-progress .captured{color:#8cf4b5;border-color:#45d997}
+.topo-shot-progress .next{color:#ffe0a2;border-color:#ffc558}
+.topo-quality small{white-space:normal;line-height:1.35}
+.topo-receivers{display:grid;gap:8px}
+.topo-receivers .topo-toolbar-actions{flex-wrap:wrap}
+.topo-photo-image{position:relative;width:fit-content;max-width:100%}
+.topo-photo-image>img{display:block}
+.topo-photo-image>span{position:absolute;bottom:8px;right:8px;display:grid;max-width:90%;text-align:right;background:#06141cdc;color:white;border-radius:4px;padding:5px 8px;font-size:clamp(10px,2.4vw,14px)}

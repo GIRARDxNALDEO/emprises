@@ -1,9 +1,10 @@
+import {referenceStyle} from '../lib/topoLayerStyle'
 import {useEffect,useRef} from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import {fixedAnchorScale,type TopoCoding} from '../lib/topoCodes'
 import {pointLabel,waterSurface} from '../lib/topoBathymetry'
-import {hasGeometry,topoObjects} from '../lib/topoObjects'
+import {hasGeometry,orientPair,topoObjects} from '../lib/topoObjects'
 import type {TopoPoint} from '../lib/topoOffline'
 import type {GnssFix} from '../lib/topoNmea'
 import type {TopoLayer,StakeTarget} from '../lib/topoLayers'
@@ -16,16 +17,17 @@ const layerColors=['#ffbf3f','#29ced7','#bb8ffc','#ee796e','#71d786']
 export type TopoBase='plan'|'ortho'|'satellite'|'none'
 const start:[number,number]=[44.41,4.2]
 
-export function drawTopoSymbol(canvas:HTMLCanvasElement,coding:TopoCoding,preview=false){
+export function drawTopoSymbol(canvas:HTMLCanvasElement,coding:TopoCoding,preview=false,collected=0){
  const context=canvas.getContext('2d')
  if(!context)return
  const size=canvas.width,center=size/2
- const {shape,color,geometry}=coding.definition
+ const {code,shape,color,geometry}=coding.definition
  const fallback:Record<typeof geometry,{points:[number,number][];closed?:boolean}[]>={
   point:[],pair:[{points:[[-.45,-.2],[.45,.2]]}],line:[{points:[[-.5,-.35],[-.12,.31],[.49,.12]]}],
   polygon:[{points:[[-.49,-.29],[.3,-.4],[.48,.18],[.02,.47],[-.44,.2]],closed:true}]
  }
- const paths=shape?.paths??(preview?fallback[geometry]:[])
+ const chamber:typeof fallback.pair=[{points:[[-.5,-.3],[.5,-.3],[.5,.3],[-.5,.3]],closed:true},{points:[[-.5,0],[.5,0]]}]
+ const paths=shape?.paths??(preview?(code==='TEL_CHB'?chamber:fallback[geometry]):[])
  const extent=Math.max(.5,...paths.flatMap(p=>p.points.map(([x,y])=>Math.hypot(x,y))))
  const scale=Math.min(size*.40,size*.20*fixedAnchorScale(coding))/extent
  context.clearRect(0,0,size,size)
@@ -45,7 +47,17 @@ export function drawTopoSymbol(canvas:HTMLCanvasElement,coding:TopoCoding,previe
   context.lineWidth=size*.045
   context.stroke()
  }
+ if(preview&&geometry==='pair'){
+  const anchors=shape?.anchors??(code==='TEL_CHB'?[[-.5,-.3],[.5,.3]]:fallback.pair[0].points)
+  anchors.forEach(([x,y],i)=>{
+   context.beginPath();context.arc(x*scale,-y*scale,size*.073,0,Math.PI*2)
+   context.fillStyle=i<collected?'#45d997':i===collected?'#ffc558':'#b2c4cd';context.fill()
+   context.fillStyle='#102330';context.font='bold '+size*.095+'px sans-serif';context.textAlign='center';context.textBaseline='middle'
+   context.fillText(String(i+1),x*scale,-y*scale)
+  })
+ }
  context.restore()
+ if(geometry==='pair'&&preview)return
  context.beginPath()
  context.arc(center,center,size*.044,0,Math.PI*2)
  context.strokeStyle='#14232b'
@@ -55,14 +67,15 @@ export function drawTopoSymbol(canvas:HTMLCanvasElement,coding:TopoCoding,previe
  context.fill()
 }
 
-export function TopoMap({points,fix,valid,base,projectId,openGroup,recenter,onPoint,overlays,photos,onPhoto,target,annotationPoints,showMat,showAlti}:{
- points:TopoPoint[];fix:GnssFix|null;valid:boolean;base:TopoBase;projectId:string
+export function TopoMap({points,fix,fallback,valid,base,opacity,projectId,openGroup,recenter,onPoint,overlays,photos,onPhoto,target,annotationPoints,showMat,showAlti}:{
+ points:TopoPoint[];fix:GnssFix|null;fallback:GnssFix|null;valid:boolean;base:TopoBase;opacity:number;projectId:string
  openGroup:string|undefined;recenter:number;onPoint:(point:TopoPoint)=>void
  annotationPoints:TopoPoint[];showMat:boolean;showAlti:boolean
  overlays:TopoLayer[];photos:TopoPhoto[];onPhoto:(photo:TopoPhoto)=>void;target:StakeTarget|null
 }){
  const host=useRef<HTMLDivElement>(null)
  const map=useRef<L.Map|null>(null)
+ const tiles=useRef<L.TileLayer|null>(null)
  const pointsLayer=useRef<L.LayerGroup|null>(null)
  const positionLayer=useRef<L.LayerGroup|null>(null)
  const overlaysLayer=useRef<L.FeatureGroup|null>(null)
@@ -109,17 +122,40 @@ export function TopoMap({points,fix,valid,base,projectId,openGroup,recenter,onPo
    ?L.tileLayer(ign,{attribution:'© IGN Géoplateforme',maxNativeZoom:19,maxZoom:22})
    :base==='satellite'?L.tileLayer(satellite,{attribution:'© Esri, Maxar, Earthstar Geographics',maxNativeZoom:19,maxZoom:22})
    :L.tileLayer(osm,{attribution:'© OpenStreetMap',maxNativeZoom:19,maxZoom:22})
+  tiles.current=layer
   layer.addTo(m)
-  return ()=>{layer.remove()}
+  return ()=>{layer.remove();tiles.current=null}
  },[base])
+ useEffect(()=>{tiles.current?.setOpacity(opacity)},[base,opacity])
 
  useEffect(()=>{
   const layer=overlaysLayer.current,m=map.current
   if(!layer||!m)return
   layer.clearLayers()
   overlays.forEach((overlay,i)=>{
-   const color=layerColors[i%layerColors.length]
-   L.geoJSON(overlay.data,{interactive:false,style:{color,weight:2,fillOpacity:.12},pointToLayer:(_,p)=>L.circleMarker(p,{radius:4,color,weight:2,fillOpacity:.5,interactive:false})}).addTo(layer)
+   const style=overlay.style??referenceStyle(layerColors[i%layerColors.length])
+   const {stroke:color,fill:fillColor,weight,opacity,fillOpacity,radius,marker,dash}=style
+   const vectors={color,fillColor,weight,opacity,fillOpacity,dashArray:dash?'6 5':undefined}
+   L.geoJSON(overlay.data,{interactive:false,style:vectors,pointToLayer:(_,p)=>{
+    if(marker==='circle')return L.circleMarker(p,{...vectors,radius,interactive:false})
+    const ns='http://www.w3.org/2000/svg'
+    const symbol=document.createElementNS(ns,'svg')
+    const polygon=document.createElementNS(ns,'polygon')
+    const size=radius*2+weight
+    symbol.setAttribute('viewBox','0 0 '+size+' '+size)
+    symbol.setAttribute('width',String(size));symbol.setAttribute('height',String(size))
+    const offset=weight/2, edge=size-offset
+    const coordinates=marker==='square'?[[offset,offset],[edge,offset],[edge,edge],[offset,edge]]:
+     marker==='triangle'?[[size/2,offset],[edge,edge],[offset,edge]]:[[size/2,offset],[edge,size/2],[size/2,edge],[offset,size/2]]
+    polygon.setAttribute('points',coordinates.map(pair=>pair.join(',')).join(' '))
+    polygon.setAttribute('fill',fillColor);polygon.setAttribute('fill-opacity',String(fillOpacity))
+    polygon.setAttribute('stroke',color);polygon.setAttribute('stroke-opacity',String(opacity));polygon.setAttribute('stroke-width',String(weight))
+    if(dash)polygon.setAttribute('stroke-dasharray','6 5')
+    symbol.append(polygon)
+    const icon=document.createElement('span')
+    icon.append(symbol)
+    return L.marker(p,{interactive:false,keyboard:false,icon:L.divIcon({html:icon,className:'topo-reference-icon',iconSize:[size,size]})})
+   }}).addTo(layer)
   })
   const bounds=layer.getBounds()
   if(centered.current!==projectId&&bounds.isValid()){
@@ -194,10 +230,29 @@ export function TopoMap({points,fix,valid,base,projectId,openGroup,recenter,onPo
     const active=vertices[0].group_id===openGroup
     const style={color,weight:4,opacity:.95,fillOpacity:.22,dashArray:active||!complete?'6 6':undefined}
     let feature:L.Path
-    if(complete&&geometry==='pair'&&code==='TEL_CHB'){
+    const a=ll[0],b=ll[1]
+    const oriented=complete&&geometry==='pair'?orientPair(coding,{x:a.lng*Math.cos(a.lat*Math.PI/180),y:a.lat},{x:b.lng*Math.cos(a.lat*Math.PI/180),y:b.lat}):null
+    if(oriented?.length){
+     const paths=oriented.map(path=>[...path.points,...(path.closed?[path.points[0]]:[])].map(({x,y}):L.LatLngTuple=>[y,x/Math.cos(a.lat*Math.PI/180)]))
+     feature=L.polyline(paths,style).addTo(layer)
+    }else if(complete&&geometry==='pair'&&code==='TEL_CHB'){
+     const middle=(a.lat+b.lat)/2
+     L.polyline([[middle,a.lng],[middle,b.lng]],{...style,weight:2,interactive:false}).addTo(layer)
      feature=L.rectangle(L.latLngBounds(ll),style).addTo(layer)
     }else if(complete&&geometry==='polygon'){
      feature=L.polygon(ll,style).addTo(layer)
+     const element=feature.getElement()
+     if(code==='MUR_EMPR'&&element){
+      const ns='http://www.w3.org/2000/svg'
+      const pattern=document.createElementNS(ns,'pattern')
+      pattern.id='topo-hatch-'+vertices[0].id
+      for(const [name,value] of Object.entries({width:'9',height:'9',patternUnits:'userSpaceOnUse',patternTransform:'rotate(45)'}))pattern.setAttribute(name,value)
+      const line=document.createElementNS(ns,'line')
+      line.setAttribute('y2','9');line.setAttribute('stroke',color);line.setAttribute('stroke-width','2')
+      pattern.append(line);element.parentNode?.appendChild(pattern)
+      element.setAttribute('fill','url(#'+pattern.id+')');element.setAttribute('fill-opacity','.85')
+      feature.on('remove',()=>pattern.remove())
+     }
     }else{
      feature=L.polyline(ll,style).addTo(layer)
     }
@@ -228,20 +283,22 @@ export function TopoMap({points,fix,valid,base,projectId,openGroup,recenter,onPo
   const layer=positionLayer.current
   if(!layer)return
   layer.clearLayers()
-  if(!fix)return
-  const pos:[number,number]=[fix.lat,fix.lon],color=valid?'#00ab7a':'#d4822a'
-  if(fix.h_accuracy_m&&fix.h_accuracy_m>0&&Number.isFinite(fix.h_accuracy_m)){
-   L.circle(pos,{radius:fix.h_accuracy_m,color,weight:1,fillOpacity:.17,interactive:false}).addTo(layer)
+  const visible=fix??fallback
+  if(!visible)return
+  const pos:[number,number]=[visible.lat,visible.lon],color=valid?'#00ab7a':'#d4822a'
+  if(visible.h_accuracy_m&&visible.h_accuracy_m>0&&Number.isFinite(visible.h_accuracy_m)){
+   L.circle(pos,{radius:visible.h_accuracy_m,color,weight:1,fillOpacity:.17,interactive:false}).addTo(layer)
   }
   L.circleMarker(pos,{radius:8,color:'#fff',weight:2,fillColor:color,fillOpacity:1,interactive:false}).addTo(layer)
- },[fix,valid])
+ },[fix,fallback,valid])
 
  useEffect(()=>{
   if(handledRecenter.current===recenter||!map.current)return
   handledRecenter.current=recenter
-  if(fix)map.current.setView([fix.lat,fix.lon],Math.max(map.current.getZoom(),19))
+  const visible=fix??fallback
+  if(visible)map.current.setView([visible.lat,visible.lon],Math.max(map.current.getZoom(),19))
   else if(points.length)map.current.fitBounds(L.latLngBounds(points.map(p=>[p.lat,p.lon])).pad(.2),{maxZoom:19,padding:[42,42]})
   else {const bounds=overlaysLayer.current?.getBounds();if(bounds?.isValid())map.current.fitBounds(bounds,{maxZoom:19,padding:[36,36]})}
- },[recenter,fix,points])
+ },[recenter,fix,fallback,points])
  return <div ref={host} className={'topo-map'+(base==='none'?' topo-map-cad':'')} aria-label="Carte des levés topographiques"/>
 }

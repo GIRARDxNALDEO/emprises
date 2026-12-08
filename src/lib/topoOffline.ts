@@ -1,3 +1,5 @@
+import {drtkCoordinates} from './topoDrtk'
+import {defaultCode} from './topoCodes'
 /** Persist-before-sync acquisition queue; no survey measurements are stored on GitHub.
  * IndexedDB persists on this device even when the network disconnects.
  */
@@ -87,11 +89,13 @@ export function csvCell(value:unknown){
  return '"'+safe.replaceAll('"','""')+'"'
 }
 export function csvTopo(points:TopoPoint[]):string{
- const head=['id','affaire_id','operateur_id','code','description','X_m','Y_m','Z_m','reference_Z','latitude_deg','longitude_deg','altitude_corrigee_NGF_m','hauteur_ellipsoidale_corrigee_m','hauteur_antenne_m','hauteur_ellipsoidale_antenne_m','altitude_MSL_recepteur_brute_m','altitude_MSL_point_corrigee_m','separation_geoide_recepteur_m','EPSG_XY','reference_verifiee','correction_RAF20_m','RAF20_SHA256','HDOP','VDOP','PDOP','satellites','date_utc','heure_fix_NMEA','precision_H_m','precision_V_m','dispersion_H_m','dispersion_V_m','positions','positions_retenues','qualite_fix','age_corrections_s','station_reference','source','groupe','sommet','geometrie','calque_dao','DN_mm','rotation_deg','codification_json','trame_NMEA','MAT','hauteur_eau_cm','Z_surface_m','altitude_surface_NGF_m','hauteur_surface_ellipsoidale_m']
+ const head=['id','affaire_id','operateur_id','code','description','X_m','Y_m','Z_m','reference_Z','latitude_deg','longitude_deg','altitude_corrigee_NGF_m','hauteur_ellipsoidale_corrigee_m','hauteur_antenne_m','hauteur_ellipsoidale_antenne_m','altitude_MSL_recepteur_brute_m','altitude_MSL_point_corrigee_m','separation_geoide_recepteur_m','EPSG_XY','reference_verifiee','correction_RAF20_m','RAF20_SHA256','HDOP','VDOP','PDOP','satellites','date_utc','heure_fix_NMEA','precision_H_m','precision_V_m','dispersion_H_m','dispersion_V_m','positions','positions_retenues','qualite_fix','age_corrections_s','station_reference','source','groupe','sommet','geometrie','calque_dao','DN_mm','rotation_deg','codification_json','trame_NMEA','MAT','hauteur_eau_cm','Z_surface_m','altitude_surface_NGF_m','hauteur_surface_ellipsoidale_m','code_nuwa_covadis','symbole_covadis','calque_covadis','drtk_longitude_dms','drtk_latitude_dms','drtk_hauteur_ellipsoidale_m']
  return [head.join(';'),...points.map(p=>{
   const crs=CRS_OPTIONS.find(c=>c.kind==='projected'&&c.code==='EPSG:'+p.horizontal_epsg)
   const xy=crs?projectTopo(p.lon,p.lat,crs.code):null
   const surface=waterSurface(p)
-  return [p.id,p.affaire_id,p.surveyor_id,p.code,p.description,p.x_m??xy?.x,p.y_m??xy?.y,p.z_orthometric_m??p.z_ellipsoid_m,p.vertical_datum,p.lat,p.lon,p.z_orthometric_m,p.z_ellipsoid_m,p.antenna_height_m,p.antenna_ellipsoid_m,p.receiver_msl_m,p.receiver_ground_msl_m,p.geoid_sep_m,p.horizontal_epsg,p.geodetic_reference_verified,p.raf20_correction_m,p.raf20_sha256,p.hdop,p.vdop,p.pdop,p.satellites,p.captured_at,p.gnss_utc,p.h_accuracy_m,p.v_accuracy_m,p.h_spread_m,p.v_spread_m,p.observations,p.observations_retained,p.fix_quality,p.correction_age_s,p.reference_station,p.source,p.group_id,p.vertex_no,p.coding?.definition.geometry,p.coding?.definition.layer,p.coding?.dn,p.coding?.rotation,p.coding?JSON.stringify(p.coding):'',p.raw_sentence,pointLabel(p),p.water_depth_cm,surface?.ngf??surface?.ellipsoid,surface?.ngf,surface?.ellipsoid].map(csvCell).join(';')
+  const cad=p.coding?.definition.covadis??defaultCode(p.code)?.covadis
+  const rc=drtkCoordinates(p)
+  return [p.id,p.affaire_id,p.surveyor_id,p.code,p.description,p.x_m??xy?.x,p.y_m??xy?.y,p.z_orthometric_m??p.z_ellipsoid_m,p.vertical_datum,p.lat,p.lon,p.z_orthometric_m,p.z_ellipsoid_m,p.antenna_height_m,p.antenna_ellipsoid_m,p.receiver_msl_m,p.receiver_ground_msl_m,p.geoid_sep_m,p.horizontal_epsg,p.geodetic_reference_verified,p.raf20_correction_m,p.raf20_sha256,p.hdop,p.vdop,p.pdop,p.satellites,p.captured_at,p.gnss_utc,p.h_accuracy_m,p.v_accuracy_m,p.h_spread_m,p.v_spread_m,p.observations,p.observations_retained,p.fix_quality,p.correction_age_s,p.reference_station,p.source,p.group_id,p.vertex_no,p.coding?.definition.geometry,p.coding?.definition.layer,p.coding?.dn,p.coding?.rotation,p.coding?JSON.stringify(p.coding):'',p.raw_sentence,pointLabel(p),p.water_depth_cm,surface?.ngf??surface?.ellipsoid,surface?.ngf,surface?.ellipsoid,cad?.code,cad?.asset,cad?.layer,rc?.longitude,rc?.latitude,rc?.height.toFixed(3)].map(csvCell).join(';')
  })].join('\r\n')
 }

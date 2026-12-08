@@ -1,3 +1,4 @@
+import {TopoLayerStyle} from './TopoLayerStyle'
 import {useEffect,useState} from 'react'
 import {supabase} from '../lib/supabase'
 import {CRS_OPTIONS,type HorizontalCrs} from '../lib/topoGeodesy'
@@ -70,7 +71,8 @@ export function TopoProjectAdmin({project,config,organizations,isAdmin,layers,ch
  async function save(){
   if(!project||!isAdmin||antennaHeight===null)return
   await exercise(async()=>{
-   const {error}=await supabase!.from('topo_projects').upsert({...draft,antenna_height_m:antennaHeight,affaire_id:project.id})
+   const {crs,reference_verified,observations,min_interval_ms,target_tolerance_m}=draft
+   const {error}=await supabase!.from('topo_projects').upsert({crs,reference_verified,observations,min_interval_ms,target_tolerance_m,antenna_height_m:antennaHeight,affaire_id:project.id})
    if(error)throw error
    changed()
   },'Réglages du chantier enregistrés.')
@@ -150,7 +152,14 @@ export function TopoProjectAdmin({project,config,organizations,isAdmin,layers,ch
   {project&&isAdmin&&<details open id="topo-reference-import"><summary>Importer des couches de référence</summary>
    <label>Projection du DXF source<select value={sourceCrs} onChange={e=>setSourceCrs(e.target.value as HorizontalCrs)}>{CRS_OPTIONS.filter(c=>c.kind==='projected').map(c=><option key={c.code} value={c.code}>{c.label}</option>)}</select></label>
    <label>Importer SHP avec .prj et .dbf, ZIP, KML, GeoJSON, GPKG ou DXF<input type="file" multiple accept=".shp,.shx,.prj,.dbf,.zip,.kml,.json,.geojson,.gpkg,.dxf" disabled={busy} onChange={e=>{void addLayers(Array.from(e.target.files??[]));e.target.value=''}}/></label>
-   {layers.map(layer=><div className="topo-layer-row" key={layer.id}><span>{layer.label} · {layer.format.toUpperCase()}</span><button className="ghost" disabled={busy} onClick={()=>void removeLayer(layer)}>Retirer</button></div>)}
+   {layers.map(layer=><div key={layer.id}>
+    <div className="topo-layer-row"><span>{layer.label} · {layer.format.toUpperCase()}</span><button className="ghost" disabled={busy} onClick={()=>void removeLayer(layer)}>Retirer</button></div>
+    <TopoLayerStyle layer={layer} busy={busy} save={style=>void exercise(async()=>{
+     const {error}=await supabase!.from('topo_layers').update({style}).eq('id',layer.id).eq('affaire_id',project.id)
+     if(error)throw error
+     changed()
+    },'Style de référence enregistré.')}/>
+   </div>)}
   </details>}
   {status&&<p role="status">{status}</p>}
  </section>

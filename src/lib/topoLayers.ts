@@ -1,8 +1,9 @@
+import type {ReferenceStyle} from './topoLayerStyle'
 import type {Feature,FeatureCollection,Geometry,Position} from 'geojson'
 import type {HorizontalCrs} from './topoGeodesy'
 import {readGeoPackageGeometry} from './geopackageGeometry'
 
-export type TopoLayer={id:string;affaire_id:string;label:string;format:'geojson'|'kml'|'shp'|'gpkg'|'dxf';data:FeatureCollection}
+export type TopoLayer={id:string;affaire_id:string;label:string;format:'geojson'|'kml'|'shp'|'gpkg'|'dxf';data:FeatureCollection;style?:ReferenceStyle|null}
 export type ImportedLayer=Omit<TopoLayer,'id'|'affaire_id'>
 export type StakeTarget={id:string;name:string;lon:number;lat:number;z:number|null}
 type Transform=(position:Position)=>Position
