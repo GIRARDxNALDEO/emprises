@@ -4,7 +4,7 @@ import {getBrandAsset} from './sharedAssets'
 type Vertex=[number,number]
 const esc=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[c]||c))
 const polys=(z:ZoneJson):number[][][][]=> z.geometry.type==='Polygon'?[z.geometry.coordinates as number[][][]]:z.geometry.type==='MultiPolygon'?z.geometry.coordinates as number[][][][]:[]
-const coords=(z:ZoneJson):Vertex[]=>polys(z).flat(2).filter(p=>Number.isFinite(p[0])&&Number.isFinite(p[1])).map(p=>[p[0],p[1]])
+const coords=(z:ZoneJson):Vertex[]=> (z.geometry.type==='LineString' ? (z.geometry.coordinates as number[][]) : polys(z).flat(2)).filter(p=>Number.isFinite(p[0])&&Number.isFinite(p[1])).map(p=>[p[0],p[1]])
 const lng2x=(lng:number,z:number)=>(lng+180)/360*2**z
 const lat2y=(lat:number,z:number)=>(1-Math.log(Math.tan(lat*Math.PI/180)+1/Math.cos(lat*Math.PI/180))/Math.PI)/2*2**z
 const palette=['#06a6a1','#e76f51','#497bd1','#b78825','#9b72c1','#378e69']
@@ -12,7 +12,7 @@ const palette=['#06a6a1','#e76f51','#497bd1','#b78825','#9b72c1','#378e69']
  * Browser print dialog permits Save as PDF. External imagery can be blocked by print/privacy settings.
  */
 export async function printPrefecture(affaire:{reference:string,title:string,commune:string,client:string},zones:ZoneJson[],operator:{name:string,pilot:string,phone:string,email:string,start:string,end:string,drone:string,registration:string,altitudeAgl:number|null,feasibility:string,notes:string,nightFlight?:boolean},basemap:'osm'|'ortho'='osm'){
- if(!zones.length)throw new Error('Aucune zone à exporter.')
+ if(!zones.length)throw new Error('Aucune zone ou trajet à exporter.')
  const pts=zones.flatMap(coords)
  if(!pts.length)throw new Error('Géométries vides.')
  const width=1050,height=660,pad=90
@@ -36,7 +36,19 @@ export async function printPrefecture(affaire:{reference:string,title:string,com
  const logoUrl=sharedLogo||(company==='RHOTOR'?new URL(`${import.meta.env.BASE_URL}rhotor-logo.png`,window.location.origin).href:null)
  const logoMarkup=logoUrl?`<img class="brand-logo" src="${esc(logoUrl)}" alt="Logo officiel ${company}"/>`:company==='NALDEO'?'<strong class="brand-fallback">NALDEO</strong>':'' 
  const dateLabel=(value:string)=>{if(!value)return 'À définir';const date=new Date(value);return Number.isNaN(date.getTime())?value:new Intl.DateTimeFormat('fr-FR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(date).replaceAll('/','-')}
- const shapes=zones.map((z,i)=>polys(z).map(poly=>poly.map((ring,j)=>`<path d="${ring.map((p,k)=>`${k?'L':'M'}${px(p[0]).toFixed(2)},${py(p[1]).toFixed(2)}`).join(' ')}Z" fill="${j?'white':palette[i%palette.length]}" fill-opacity="${j?0:.16}" stroke="${palette[i%palette.length]}" stroke-width="3" fill-rule="evenodd"/>`).join('')).join('')).join('')
+ const shapes=zones.map((z,i)=>{
+  if(z.geometry.type==='LineString'){
+   const line=z.geometry.coordinates as number[][]
+   const d=line.map((p,k)=>`${k?'L':'M'}${px(p[0]).toFixed(2)},${py(p[1]).toFixed(2)}`).join(' ')
+   const metresPerPixel=156543.03392*Math.cos((minLat+maxLat)/2*Math.PI/180)/2**zoom
+   const halfWidth=z.corridor_half_width_m??10
+   // Drawing only: an indicative central corridor and an outer contingency band.
+   const flightWidth=Math.min(1100,2*halfWidth/metresPerPixel)
+   const contingencyWidth=Math.min(1100,2*(halfWidth+10)/metresPerPixel)
+   return `<path d="${d}" fill="none" stroke="#f4a35c" stroke-opacity=".24" stroke-width="${contingencyWidth.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="${palette[i%palette.length]}" stroke-opacity=".34" stroke-width="${flightWidth.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="#176c71" stroke-width="2.6" stroke-dasharray="7 3"/>`
+  }
+  return polys(z).map(poly=>poly.map((ring,j)=>`<path d="${ring.map((p,k)=>`${k?'L':'M'}${px(p[0]).toFixed(2)},${py(p[1]).toFixed(2)}`).join(' ')}Z" fill="${j?'white':palette[i%palette.length]}" fill-opacity="${j?0:.16}" stroke="${palette[i%palette.length]}" stroke-width="3" fill-rule="evenodd"/>`).join('')).join('')
+ }).join('')
  const labels=zones.map(z=>{const pp=coords(z);if(!pp.length)return '';const x=pp.reduce((s,p)=>s+px(p[0]),0)/pp.length;const y=pp.reduce((s,p)=>s+py(p[1]),0)/pp.length;return `<g><text x="${x}" y="${y+4}" font-size="15" font-family="Arial" font-weight="700" text-anchor="middle" fill="#172e3f" stroke="#ffffff" stroke-width="3" paint-order="stroke">${esc(z.name.slice(0,24))}</text></g>`}).join('')
  const metersPerPixel=156543.03392*Math.cos((minLat+maxLat)/2*Math.PI/180)/2**zoom
  const ideal=width*.22*metersPerPixel
