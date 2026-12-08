@@ -159,7 +159,9 @@ for(const [key,label,asset,layer,template,geometry,alias] of nuwa){
  TOPO_CODES.push({code:key,label,family,geometry,color:model.color,layer:'TOPO_'+key,covadis,shape})
 }
 const base = new Map(TOPO_CODES.map(item => [item.code,item]))
-export const defaultCode = (key: string) => base.get(key)
+export const UNCODED='SANS_CODE'
+const uncoded:TopoCode={code:UNCODED,label:'Point sans code',family:'Topo',geometry:'point',color:'#70818c',layer:'TOPO_POINTS_MESURES'}
+export const defaultCode = (key: string) => key===UNCODED?uncoded:base.get(key)
 export const mergeLibrary = (custom: TopoCode[]) => [...new Map([...TOPO_CODES,...custom].map(item => [item.code,item])).values()]
 export const fixedAnchorScale = (coding: TopoCoding) =>
  coding.definition.shape?.referenceDn && coding.dn ? coding.dn / coding.definition.shape.referenceDn : 1
@@ -175,7 +177,7 @@ export function parseTopoLibrary(input: unknown): TopoCode[] {
  return input.codes.map((entry: unknown): TopoCode => {
   if (!record(entry)) throw Error('Entrée de bibliothèque invalide.')
   const {code, label, family, color, layer, geometry, shape} = entry
-  if (typeof code !== 'string' || !/^[A-Z0-9_]{2,40}$/.test(code) || seen.has(code)) throw Error('Code invalide ou dupliqué : '+String(code))
+  if (typeof code !== 'string' || !/^[A-Z0-9_]{2,40}$/.test(code) || code===UNCODED || seen.has(code)) throw Error('Code invalide ou dupliqué : '+String(code))
   seen.add(code)
   if (typeof label !== 'string' || !label.trim() || label.length > 100 ||
    typeof family !== 'string' || !family.trim() || family.length > 40 ||

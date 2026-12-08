@@ -959,7 +959,7 @@ input::placeholder,textarea::placeholder{color:#648b9a}
 .topo-shot-progress span{padding:5px 8px;border:1px solid #647c87;border-radius:6px}
 .topo-shot-progress .captured{color:#8cf4b5;border-color:#45d997}
 .topo-shot-progress .next{color:#ffe0a2;border-color:#ffc558}
-.topo-quality small{white-space:normal;line-height:1.35}
+.topo-quality small{white-space:normal;line-height:1.35;font-variant-numeric:tabular-nums}
 .topo-receivers{display:grid;gap:8px}
 .topo-receivers .topo-toolbar-actions{flex-wrap:wrap}
 .topo-photo-image{position:relative;width:fit-content;max-width:100%}

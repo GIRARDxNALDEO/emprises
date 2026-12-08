@@ -11,9 +11,9 @@ Dans **Connexion antenne**, ajouter un profil avec un nom, un mode de connexion 
 | Bluetooth BLE | Web Bluetooth sur navigateur compatible | UUID du service et de la caractéristique de notifications |
 | TCP et UDP | Passerelle qui lit le flux NMEA et le relaie en WSS | URL de la passerelle sécurisée |
 
-Le sélecteur dépend de l’API du navigateur et du transport exposé par le récepteur. Sur iPhone, la PWA reçoit le flux externe par une passerelle WebSocket sécurisée. Une passerelle doit transmettre des trames NMEA 0183 terminées par un saut de ligne. GGA et GST fournissent la position et les précisions requises. Le nom BLE ou les identifiants USB peuvent être affichés quand ils sont disponibles. Le modèle est un champ du profil.
+Le sélecteur dépend de l’API du navigateur et du transport exposé par le récepteur. Sur iPhone, la PWA utilise le GPS intégré. Une passerelle doit transmettre des trames NMEA 0183 terminées par un saut de ligne. GGA et GST fournissent la position et les précisions requises. Le nom BLE ou les identifiants USB peuvent être affichés quand ils sont disponibles. Le modèle est un champ du profil.
 
-Sur Android, associer l’antenne SPP dans les réglages Bluetooth, libérer la connexion Nuwa, puis utiliser **Choisir une antenne Bluetooth associée**. Le bouton peut être utilisé sans créer de profil. Si la PWA installée ne présente aucun sélecteur, utiliser **Ouvrir Emprises dans Chrome** et vérifier l’autorisation **Appareils à proximité** de Chrome. Pour un équipement BLE, la recherche affiche les appareils détectés, puis la connexion vérifie le service NMEA configuré.
+Sur Android, associer l’antenne SPP dans les réglages Bluetooth, libérer la connexion Nuwa, puis utiliser **Choisir une antenne Bluetooth associée**. Le bouton peut être utilisé sans créer de profil. Pour utiliser Emprises en application installée sur Android, effectuer l’installation depuis Chrome et vérifier son autorisation **Appareils à proximité**. Pour un équipement BLE, la recherche affiche les appareils détectés, puis la connexion vérifie le service NMEA configuré.
 
 La correction NTRIP est gérée par le récepteur ou par l’outil qui le configure. Vérifier la réception des trames et du statut RTK FIX après avoir libéré la connexion Nuwa.
 
@@ -41,13 +41,12 @@ Plusieurs opérateurs ayant accès au chantier peuvent lever simultanément. Les
 
 Les originaux sont dans le compartiment privé `topo-photos` de Supabase Storage, sous `affaire / opérateur / photo`. L’archive contient les originaux, un CSV de métadonnées et les JPEG annotés lorsque le navigateur décode le format source. L’heure de prise de vue, le nom et l’azimut disponible figurent en bas à droite.
 
-## Passerelle Windows pour iPhone
+### Habillage DXF au 1/200
 
-1. Sur l’iPhone, ouvrir Emprises, le panneau antenne et **Lier une antenne via un PC**. Copier le code de liaison.
-2. Sur Windows, associer le LUKA en Bluetooth et vérifier le port COM sortant. Fermer tout logiciel Windows qui utilise ce port. Si Nuwa utilise encore le Bluetooth du LUKA, libérer cette connexion. Activer les sorties NMEA GGA et GST sur le récepteur.
-3. Depuis Emprises, télécharger la passerelle Windows. Décompresser l’archive, ouvrir **Lancer.cmd**, choisir le port sortant (COM9 par défaut), confirmer le débit (9600 par défaut) et coller le code de liaison. Le premier lancement utilise Python et télécharge les dépendances.
-4. Sur l’iPhone, toucher **Connecter la passerelle PC** et vérifier la réception GNSS et le statut RTK. Garder la passerelle ouverte sur le PC pendant le levé.
+Le DXF s’ouvre dans l’environnement métrique. Régler le tirage Covadis ou AutoCAD au 1/200. Les textes de matricules font 2,5 mm sur le papier. Les cotes et les annotations de largeur font 2 mm. Les symboles ponctuels font 4 mm sur leur plus grande dimension au DN de référence, ou 5 mm pour les repères GCP et D-RTK 2. Les points GNSS bruts sont figurés par des croix de 1 mm. Les hachures de murs sont prévues avec un pas de 1 mm.
 
-Le PC et l’iPhone doivent avoir accès à Internet. Les messages NMEA sont chiffrés sur le PC avant envoi et déchiffrés dans Emprises. Le relais ne reçoit que des messages chiffrés et ne stocke pas les trames dans les tables de l’application. Garder le code privé et en générer un nouveau pour changer de liaison.
+Les blocs conservent leur point d’insertion au point levé. Le DN applique un facteur autour de cet ancrage. Les chambres, lignes et autres objets levés à plusieurs points conservent les dimensions et les ancrages issus du levé. Les noms de bloc et calques sont repris de la correspondance Covadis V4 lorsqu’elle les fournit.
 
-[Manuel du récepteur Tersus LUKA](https://tersus-gnss.com/product/luka_gnss_receiver)
+### Corriger un levé sur le terrain
+
+Quand plusieurs points se recouvrent, le menu **Points superposés** permet de choisir le matricule à ouvrir. **Retirer la codification** conserve la mesure GNSS. Sur un objet à plusieurs points, les sommets deviennent des points indépendants. Une modification de codification déjà synchronisée se fait en ligne.

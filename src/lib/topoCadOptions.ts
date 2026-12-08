@@ -3,3 +3,6 @@ export const CAD_LAYERS=[
  ['water','Bathymétrie · surface'],['references','Couches de référence visibles (2D)']
 ] as const
 export type CadLayer=typeof CAD_LAYERS[number][0]
+
+export const COVADIS_PLOT_SCALE=200
+export const paperMmToDrawingMetres=(paperMm:number)=>paperMm*COVADIS_PLOT_SCALE/1000

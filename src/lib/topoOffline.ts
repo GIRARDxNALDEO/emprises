@@ -1,5 +1,5 @@
 import {drtkCoordinates} from './topoDrtk'
-import {defaultCode} from './topoCodes'
+import {defaultCode,UNCODED} from './topoCodes'
 /** Persist-before-sync acquisition queue; no survey measurements are stored on GitHub.
  * IndexedDB persists on this device even when the network disconnects.
  */
@@ -74,6 +74,36 @@ export async function updateTopoGroup(progress:GroupChange,row?:TopoPoint):Promi
    db.close()
    reject(changedElsewhere?Error('Ce tracé a changé dans un autre onglet. Rouvrir le chantier pour reprendre.'):tx.error??Error('Mesure annulée'))
   }
+ })
+}
+export function sameTopoCoding(point:TopoPoint,anchor:TopoPoint){
+ return point.affaire_id===anchor.affaire_id&&point.surveyor_id===anchor.surveyor_id&&
+  (point.id===anchor.id||Boolean(anchor.group_id&&point.group_id===anchor.group_id))
+}
+export function clearCodingFromPoint(point:TopoPoint):TopoPoint{
+ return {...point,code:UNCODED,coding:null,group_id:null,vertex_no:null}
+}
+export async function clearLocalTopoCoding(anchor:TopoPoint,groupKey:string){
+ const db=await open()
+ return new Promise<void>((resolve,reject)=>{
+  const tx=db.transaction([STORE,CACHE],'readwrite')
+  const rows=tx.objectStore(STORE)
+  const cursor=rows.openCursor()
+  cursor.onsuccess=()=>{
+   const entry=cursor.result
+   if(!entry)return
+   if(sameTopoCoding(entry.value,anchor))entry.update(clearCodingFromPoint(entry.value))
+   entry.continue()
+  }
+  if(anchor.group_id){
+   const settings=tx.objectStore(CACHE)
+   const saved=settings.get(groupKey)
+   saved.onsuccess=()=>{
+    if(saved.result?.value?.id===anchor.group_id)settings.put({key:groupKey,value:null})
+   }
+  }
+  tx.oncomplete=()=>{db.close();resolve()}
+  tx.onabort=()=>{db.close();reject(tx.error??Error('Modification locale annulée'))}
  })
 }
 export async function removeTopoDraft(id:string):Promise<void>{await request(STORE,'readwrite',s=>s.delete(id))}

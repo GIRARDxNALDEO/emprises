@@ -1,5 +1,5 @@
 import {DxfWriter,HatchBoundaryPaths,HatchPolylineBoundary,HatchPredefinedPatterns,pattern,LWPolylineFlags,PolylineFlags,Units,point2d,point3d} from '@tarikjabiri/dxf'
-import {defaultCode,fixedAnchorScale} from './topoCodes'
+import {defaultCode,fixedAnchorScale,UNCODED} from './topoCodes'
 import {projectTopo,type HorizontalCrs} from './topoGeodesy'
 import type {TopoPoint} from './topoOffline'
 import {pointLabel,waterSurface} from './topoBathymetry'
@@ -7,7 +7,7 @@ import type {Geometry,Position} from 'geojson'
 import type {TopoLayer} from './topoLayers'
 import {hasGeometry,oppositeCorners,orientPair,topoObjects} from './topoObjects'
 
-import {CAD_LAYERS,type CadLayer} from './topoCadOptions'
+import {CAD_LAYERS,paperMmToDrawingMetres as paper,type CadLayer} from './topoCadOptions'
 
 export function buildTopoDxf(points: TopoPoint[], crs: HorizontalCrs, withNgf: boolean,
  enabled:ReadonlySet<CadLayer>=new Set(CAD_LAYERS.map(([key])=>key)), references:TopoLayer[]=[]
@@ -18,6 +18,9 @@ export function buildTopoDxf(points: TopoPoint[], crs: HorizontalCrs, withNgf: b
  }
  const writer=new DxfWriter()
  writer.setUnits(Units.Meters)
+ writer.setVariable('$MEASUREMENT',{70:1})
+ writer.setVariable('$PDMODE',{70:2})
+ writer.setVariable('$PDSIZE',{40:paper(1)})
  const layers=new Set<string>()
  const blockNames=new Map<string,string>()
  const addLayer=(name:string,color:string)=>{
@@ -32,24 +35,24 @@ export function buildTopoDxf(points: TopoPoint[], crs: HorizontalCrs, withNgf: b
  const xy=(p:TopoPoint)=>projectTopo(p.lon,p.lat,crs)
  const z=(point:TopoPoint)=>withNgf?(point.z_orthometric_m??0):0
 
- function textAt(layer:string,color:string,x:number,y:number,height:number,text:string){
+ function textAt(layer:string,color:string,x:number,y:number,height:number,text:string,sizeMm=2){
   addLayer(layer,color)
-  writer.addText(point3d(x,y,height),.13,text,{layerName:layer})
+  writer.addText(point3d(x,y,height),paper(sizeMm),text,{layerName:layer})
  }
  for(const p of points){
   const {x,y}=xy(p), height=z(p)
   if(enabled.has('raw'))writer.addPoint(x,y,height,{layerName:rawLayer})
-  if(enabled.has('mat'))textAt('MAT','#d9e3eb',x+.19,y+.13,height,pointLabel(p))
+  if(enabled.has('mat'))textAt('MAT','#d9e3eb',x+paper(2),y+paper(1),height,pointLabel(p),2.5)
   if(enabled.has('alti')){
    const altitude=p.z_orthometric_m??p.z_ellipsoid_m
-   if(altitude!==null)textAt('ALTI','#aedfae',x+.19,y-.09,height,altitude.toFixed(3)+(p.z_orthometric_m===null?' h':''))
+   if(altitude!==null)textAt('ALTI','#aedfae',x+paper(2),y-paper(2.5),height,altitude.toFixed(3)+(p.z_orthometric_m===null?' h':''))
   }
   const water=enabled.has('water')?waterSurface(p):null
   if(water){
    addLayer('EAU_SURFACE','#35d4e5')
    writer.addPoint(x,y,withNgf?(water.ngf??0):0,{layerName:'EAU_SURFACE'})
    const altitude=water.ngf??water.ellipsoid
-   if(altitude!==null)textAt('ALTI_SURFACE','#35d4e5',x+.19,y-.31,withNgf?(water.ngf??0):0,altitude.toFixed(3)+(water.ngf===null?' h eau':' eau'))
+   if(altitude!==null)textAt('ALTI_SURFACE','#35d4e5',x+paper(2),y-paper(5),withNgf?(water.ngf??0):0,altitude.toFixed(3)+(water.ngf===null?' h eau':' eau'))
   }
  }
  if(enabled.has('references')){
@@ -85,21 +88,26 @@ export function buildTopoDxf(points: TopoPoint[], crs: HorizontalCrs, withNgf: b
   const covadis=coding.definition.covadis??defaultCode(code)?.covadis
   const layer=covadis?.layer??coding.definition.layer
   const coords=p.map(xy)
-  if(!hasGeometry(object)) continue
+  if(code===UNCODED||!hasGeometry(object)) continue
   addLayer(layer,color)
   const options={layerName:layer}
   if(geometry==='point'){
    const insertion=point3d(coords[0].x,coords[0].y,z(p[0]))
    if(!shape){writer.addPoint(insertion.x,insertion.y,insertion.z,options);continue}
-   const shapeKey=code+JSON.stringify(shape.paths)
+   const asset=covadis?.asset
+   const sizeMm=code==='DRTK'||code==='GCP'||covadis?.code==='T01Z'?5:4
+   const shapeKey=JSON.stringify([asset||code,sizeMm,shape.paths])
    let name=blockNames.get(shapeKey)
    if(!name){
-    const asset=covadis?.asset
     name=asset&&!asset.includes('.')&&![...blockNames.values()].some(n=>n.toUpperCase()===asset.toUpperCase())?asset:'TOPO_'+code+'_'+(blockNames.size+1)
     blockNames.set(shapeKey,name)
     const block=writer.addBlock(name)
+    const vertices=shape.paths.flatMap(path=>path.points)
+    const xs=vertices.map(([x])=>x),ys=vertices.map(([,y])=>y)
+    const span=Math.max(Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys))
+    const scale=span>0?paper(sizeMm)/span:1
     for(const path of shape.paths){
-     block.addLWPolyline(path.points.map(([x,y])=>({point:point2d(x,y)})),{
+     block.addLWPolyline(path.points.map(([x,y])=>({point:point2d(x*scale,y*scale)})),{
       layerName:'0', flags:path.closed?LWPolylineFlags.Closed:LWPolylineFlags.None,colorNumber:0
      })
     }
@@ -110,7 +118,7 @@ export function buildTopoDxf(points: TopoPoint[], crs: HorizontalCrs, withNgf: b
   }
   if(geometry==='pair'&&code==='MUR_LARG'){
    const length=Math.hypot(coords[1].x-coords[0].x,coords[1].y-coords[0].y)
-   writer.addText(point3d((coords[0].x+coords[1].x)/2,(coords[0].y+coords[1].y)/2,(z(p[0])+z(p[1]))/2),.15,`${length.toFixed(2)} m`,options)
+   writer.addText(point3d((coords[0].x+coords[1].x)/2,(coords[0].y+coords[1].y)/2,(z(p[0])+z(p[1]))/2),paper(2),`${length.toFixed(2)} m`,options)
   }
   const oriented=geometry==='pair'?orientPair(coding,coords[0],coords[1]):null
   if(oriented){
@@ -121,7 +129,8 @@ export function buildTopoDxf(points: TopoPoint[], crs: HorizontalCrs, withNgf: b
   if(code==='MUR_EMPR'&&geometry==='polygon'){
    const boundary=new HatchBoundaryPaths()
    boundary.addPolylineBoundary(new HatchPolylineBoundary(coords.map(({x,y})=>({x,y}))))
-   writer.addHatch(boundary,pattern({name:HatchPredefinedPatterns.ANSI31,scale:.1}),options)
+   // The library defines ANSI31 with a vertical offset of 1.25 and lines at 45 degrees.
+   writer.addHatch(boundary,pattern({name:HatchPredefinedPatterns.ANSI31,scale:paper(1)*Math.SQRT2/1.25}),options)
   }
   // With two diagonal shots the remaining chamber corners have no measured elevation.
   if(geometry==='pair'&&code==='TEL_CHB'){

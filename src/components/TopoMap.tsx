@@ -69,7 +69,7 @@ export function drawTopoSymbol(canvas:HTMLCanvasElement,coding:TopoCoding,previe
 
 export function TopoMap({points,fix,fallback,valid,base,opacity,projectId,openGroup,recenter,onPoint,overlays,photos,onPhoto,target,annotationPoints,showMat,showAlti}:{
  points:TopoPoint[];fix:GnssFix|null;fallback:GnssFix|null;valid:boolean;base:TopoBase;opacity:number;projectId:string
- openGroup:string|undefined;recenter:number;onPoint:(point:TopoPoint)=>void
+ openGroup:string|undefined;recenter:number;onPoint:(point:TopoPoint,nearby:TopoPoint[])=>void
  annotationPoints:TopoPoint[];showMat:boolean;showAlti:boolean
  overlays:TopoLayer[];photos:TopoPhoto[];onPhoto:(photo:TopoPhoto)=>void;target:StakeTarget|null
 }){
@@ -78,6 +78,8 @@ export function TopoMap({points,fix,fallback,valid,base,opacity,projectId,openGr
  const tiles=useRef<L.TileLayer|null>(null)
  const pointsLayer=useRef<L.LayerGroup|null>(null)
  const positionLayer=useRef<L.LayerGroup|null>(null)
+ const positionDot=useRef<L.CircleMarker|null>(null)
+ const positionAccuracy=useRef<L.Circle|null>(null)
  const overlaysLayer=useRef<L.FeatureGroup|null>(null)
  const photoLayer=useRef<L.LayerGroup|null>(null)
  const stakeLayer=useRef<L.LayerGroup|null>(null)
@@ -111,6 +113,8 @@ export function TopoMap({points,fix,fallback,valid,base,opacity,projectId,openGr
    map.current=null
    pointsLayer.current=null
    positionLayer.current=null
+   positionDot.current=null
+   positionAccuracy.current=null
    noteLayer.current=null
    overlaysLayer.current=null;photoLayer.current=null;stakeLayer.current=null
   }
@@ -270,7 +274,15 @@ export function TopoMap({points,fix,fallback,valid,base,opacity,projectId,openGr
     const marker=L.marker(ll[i],{...options,icon:L.divIcon({
      html:canvas,className:'topo-map-marker',iconSize:[40,40],iconAnchor:[20,20]
     })})
-    marker.bindTooltip(tip).on('click',()=>onPointRef.current(point)).addTo(layer)
+    marker.bindTooltip(tip).on('click',()=>{
+     const anchor=m.latLngToContainerPoint(ll[i])
+     const nearby=points.filter(candidate=>candidate.id!==point.id)
+      .map(candidate=>({candidate,distance:m.latLngToContainerPoint([candidate.lat,candidate.lon]).distanceTo(anchor)}))
+      .filter(({distance})=>distance<=24)
+      .sort((a,b)=>a.distance-b.distance||b.candidate.captured_at.localeCompare(a.candidate.captured_at))
+      .map(({candidate})=>candidate)
+     onPointRef.current(point,[point,...nearby])
+    }).addTo(layer)
    })
   }
   if(centered.current!==projectId&&points.length){
@@ -282,14 +294,24 @@ export function TopoMap({points,fix,fallback,valid,base,opacity,projectId,openGr
  useEffect(()=>{
   const layer=positionLayer.current
   if(!layer)return
-  layer.clearLayers()
   const visible=fix??fallback
-  if(!visible)return
-  const pos:[number,number]=[visible.lat,visible.lon],color=valid?'#00ab7a':'#d4822a'
-  if(visible.h_accuracy_m&&visible.h_accuracy_m>0&&Number.isFinite(visible.h_accuracy_m)){
-   L.circle(pos,{radius:visible.h_accuracy_m,color,weight:1,fillOpacity:.17,interactive:false}).addTo(layer)
+  if(!visible){
+   layer.clearLayers()
+   positionDot.current=null
+   positionAccuracy.current=null
+   return
   }
-  L.circleMarker(pos,{radius:8,color:'#fff',weight:2,fillColor:color,fillOpacity:1,interactive:false}).addTo(layer)
+  const pos:[number,number]=[visible.lat,visible.lon],color=valid?'#00ab7a':'#d4822a'
+  const accuracy=visible.h_accuracy_m
+  if(accuracy&&accuracy>0&&Number.isFinite(accuracy)){
+   if(positionAccuracy.current)positionAccuracy.current.setLatLng(pos).setRadius(accuracy).setStyle({color})
+   else positionAccuracy.current=L.circle(pos,{radius:accuracy,color,weight:1,fillOpacity:.17,interactive:false}).addTo(layer).bringToBack()
+  }else if(positionAccuracy.current){
+   layer.removeLayer(positionAccuracy.current)
+   positionAccuracy.current=null
+  }
+  if(positionDot.current)positionDot.current.setLatLng(pos).setStyle({fillColor:color})
+  else positionDot.current=L.circleMarker(pos,{radius:8,color:'#fff',weight:2,fillColor:color,fillOpacity:1,interactive:false}).addTo(layer)
  },[fix,fallback,valid])
 
  useEffect(()=>{
