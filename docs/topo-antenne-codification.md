@@ -40,3 +40,14 @@ Les couches de référence acceptent un style manuel ou un QML à symbole simple
 Plusieurs opérateurs ayant accès au chantier peuvent lever simultanément. Les UUID des points et des groupes sont générés sur chaque appareil. Les mesures sont d’abord enregistrées dans IndexedDB, puis envoyées à Supabase. L’activité affiche la dernière présence dans le chantier et l’heure de la dernière mesure modifiée ou de la dernière photo.
 
 Les originaux sont dans le compartiment privé `topo-photos` de Supabase Storage, sous `affaire / opérateur / photo`. L’archive contient les originaux, un CSV de métadonnées et les JPEG annotés lorsque le navigateur décode le format source. L’heure de prise de vue, le nom et l’azimut disponible figurent en bas à droite.
+
+## Passerelle Windows pour iPhone
+
+1. Sur l’iPhone, ouvrir Emprises, le panneau antenne et **Lier une antenne via un PC**. Copier le code de liaison.
+2. Sur Windows, associer le LUKA en Bluetooth et vérifier le port COM sortant. Fermer tout logiciel Windows qui utilise ce port. Si Nuwa utilise encore le Bluetooth du LUKA, libérer cette connexion. Activer les sorties NMEA GGA et GST sur le récepteur.
+3. Depuis Emprises, télécharger la passerelle Windows. Décompresser l’archive, ouvrir **Lancer.cmd**, choisir le port sortant (COM9 par défaut), confirmer le débit (9600 par défaut) et coller le code de liaison. Le premier lancement utilise Python et télécharge les dépendances.
+4. Sur l’iPhone, toucher **Connecter la passerelle PC** et vérifier la réception GNSS et le statut RTK. Garder la passerelle ouverte sur le PC pendant le levé.
+
+Le PC et l’iPhone doivent avoir accès à Internet. Les messages NMEA sont chiffrés sur le PC avant envoi et déchiffrés dans Emprises. Le relais ne reçoit que des messages chiffrés et ne stocke pas les trames dans les tables de l’application. Garder le code privé et en générer un nouveau pour changer de liaison.
+
+[Manuel du récepteur Tersus LUKA](https://tersus-gnss.com/product/luka_gnss_receiver)

@@ -1,8 +1,9 @@
+import {connectTopoRelay,relayAvailable,validRelayCode} from './topoRelay'
 import {NmeaDecoder,type GnssFix} from './topoNmea'
 import {connectTopoSerial,serialAvailable} from './topoSerial'
 
 export type Receiver = {
- id:string;name:string;model:string;transport:'serial'|'bt'|'ble'|'tcp'|'udp';baud:number;
+ id:string;name:string;model:string;transport:'serial'|'bt'|'ble'|'tcp'|'udp'|'relay';baud:number;
  endpoint:string;service:string;characteristic:string;
 }
 export const androidReceiverDevice=()=>/Android/i.test(navigator.userAgent)
@@ -16,12 +17,14 @@ type BleDevice=EventTarget&{name?:string;gatt?:{connect():Promise<{
 }>;disconnect():void}}
 const bluetooth=()=>(navigator as Navigator&{bluetooth?:{requestDevice(o:{acceptAllDevices:true;optionalServices:string[]}):Promise<BleDevice>}}).bluetooth
 export function receiverAvailable(transport:Receiver['transport']){
+ if(transport==='relay')return relayAvailable()
  if(transport==='ble')return typeof bluetooth()?.requestDevice==='function'
  if(transport==='serial'||transport==='bt')return serialAvailable()
  return typeof WebSocket!=='undefined'
 }
 
 export function validReceiver(profile:Receiver){
+ if(profile.transport==='relay')return validRelayCode(profile.endpoint)
  if(profile.transport==='serial'||profile.transport==='bt')return Number.isInteger(profile.baud)&&profile.baud>=1200&&profile.baud<=2000000
  if(profile.transport==='ble')return [profile.service,profile.characteristic].every(v=>/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v))
  try{
@@ -31,6 +34,7 @@ export function validReceiver(profile:Receiver){
 }
 
 export async function connectReceiver(profile:Receiver,onFix:(fix:GnssFix)=>void,onState:(state:string)=>void):Promise<()=>Promise<void>>{
+ if(profile.transport==='relay')return connectTopoRelay(profile.endpoint,onFix,onState)
  if(profile.transport==='serial'||profile.transport==='bt')return connectTopoSerial(onFix,onState,profile.baud,profile.transport==='bt')
  const parser=new NmeaDecoder()
  const decoder=new TextDecoder()
