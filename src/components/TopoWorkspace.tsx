@@ -722,6 +722,12 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
   </>
  }
  const plannedFix=lastFix?liveAge>=6000?'Signal ancien':lastFix.source==='device_gps'?'GPS tablette':qualityLabel(lastFix.fix_quality):'GNSS déconnecté'
+ const qualityWait=lastFix&&liveAge<6000?[
+  policy.require_rtk_fixed&&lastFix.fix_quality!==4?'RTK FIX requis':'',
+  lastFix.h_accuracy_m===null||lastFix.v_accuracy_m===null?'Précisions H/V en attente':'',
+  (lastFix.h_accuracy_m??0)>policy.max_horizontal_m?'H > '+metric(policy.max_horizontal_m)+' m':'',
+  (lastFix.v_accuracy_m??0)>policy.max_vertical_m?'V > '+metric(policy.max_vertical_m)+' m':''
+ ].filter(Boolean).join(' · '):''
  const captureProject=Boolean(active&&(!active.configured||projectData.loaded&&projectData.config)&&(!datumVerified||raf)&&!['realisee','archivee','supprimee'].includes(active.status))
  const rc=editPoint?drtkCoordinates(editPoint.point):null
  useEffect(()=>{if(!switchNotice)return;const timeout=window.setTimeout(()=>setSwitchNotice(''),8500);return()=>clearTimeout(timeout)},[switchNotice])
@@ -745,7 +751,7 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
      overlays={overlayLayers} photos={photoMap} target={target} annotationPoints={points} showMat={hidden.mat===false} showAlti={hidden.alti===false} onPhoto={photo=>{setEditPoint(null);setPhotoSelected(photo);setPanel('photos')}}/>
     <div className="topo-map-status">
      <button className={'topo-quality '+(goodFix?'good':lastFix?'warn':'')} aria-expanded={panel==='gnss'} onClick={()=>showPanel('gnss')}>
-      <Radio size={16}/><span><strong>{plannedFix}</strong><small>{lastFix?.satellites??'—'} sat. · H {metric(lastFix?.h_accuracy_m??null)} m · V {metric(lastFix?.v_accuracy_m??null)} m · Canne {validHeight?metric(antennaHeight):'—'} m</small></span>
+      <Radio size={16}/><span><strong>{plannedFix}{qualityWait?' · '+qualityWait:''}</strong><small>{lastFix?.satellites??'—'} sat. · H {metric(lastFix?.h_accuracy_m??null)} m · V {metric(lastFix?.v_accuracy_m??null)} m · Canne {validHeight?metric(antennaHeight):'—'} m</small></span>
      </button>
      <button className="topo-sync-indicator" aria-label="Synchronisation et exports" aria-expanded={panel==='sync'} onClick={()=>showPanel('sync')}>
       {offline?<WifiOff size={16}/>:syncError?<CloudOff size={16}/>:<Cloud size={16}/>}
@@ -925,7 +931,7 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
      <span>{savedHere?'Autosauvegarde locale '+new Date(savedHere.time).toLocaleTimeString('fr-FR'):saveTime!==null?'Dernière mesure '+new Date(saveTime).toLocaleTimeString('fr-FR'):'Aucun levé sauvegardé'}</span>
      {pointCount>0&&<span>{onDisk?onDisk+' en attente de synchro':offline||serverProject!==affaireId?'Copie locale':'Synchronisé'}</span>}
     </div>
-    <span role="status">{message||(!goodFix?'Précision H/V en attente':'Prêt à lever')}</span>
+    <span role="status">{message||(!goodFix?(qualityWait||'Position GNSS récente en attente'):'Prêt à lever')}</span>
    </div>
   </section>:<>
    <div className="topo-project-toolbar"><label>Chantier actif{projectSelect()}</label>

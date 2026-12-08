@@ -36,6 +36,7 @@ export class NmeaDecoder{
  private gst:{h:number|null,v:number|null,time:number,epoch:string}|null=null
  private gsa:{v:number|null,p:number|null,time:number}|null=null
  private previous:GnssFix|null=null
+ private complete:GnssFix|null=null
  parse(sentence:string):GnssFix|null{
   const raw=sentence.trim()
   if(raw.length<10||raw.length>512||!validChecksum(raw))return null
@@ -53,12 +54,18 @@ export class NmeaDecoder{
    if(!previous||Number(previous.epoch_utc)!==Number(p[1])||Date.now()-Date.parse(previous.captured_at)>4000)return null
    const dop=this.gsa&&Date.now()-this.gsa.time<4000?this.gsa:null
    this.previous={...previous,h_accuracy_m:this.gst.h,v_accuracy_m:this.gst.v,vdop:dop?.v??previous.vdop,pdop:dop?.p??previous.pdop}
+   this.complete=this.gst.h!==null&&this.gst.v!==null?this.previous:null
    return this.previous
   }
   if(type!=='GGA')return null
   const lat=coordinate(p[2],p[3],true),lon=coordinate(p[4],p[5],false)
   const quality=numeric(p[6])??0
-  if(lat===null||lon===null||quality===0)return null
+  if(quality===0){
+   const previous=this.previous
+   this.previous=this.complete=null
+   return previous?{...previous,fix_quality:0,h_accuracy_m:null,v_accuracy_m:null,raw_sentence:raw}:null
+  }
+  if(lat===null||lon===null)return null
   const ortho=numeric(p[9]),geoid=numeric(p[11])
   const recent=this.gst&&Date.now()-this.gst.time<4000&&Number(this.gst.epoch)===Number(p[1])?this.gst:null
   const dop=this.gsa&&Date.now()-this.gsa.time<4000?this.gsa:null
@@ -72,6 +79,14 @@ export class NmeaDecoder{
    captured_at:new Date().toISOString(),raw_sentence:raw
   }
   this.previous=result
+  if(result.h_accuracy_m!==null&&result.v_accuracy_m!==null){
+   this.complete=result
+   return result
+  }
+  const last=this.complete
+  // Keep the preceding full epoch until GST arrives. Never attach earlier precision to new coordinates.
+  if(!recent&&last&&last.fix_quality===quality&&Date.now()-Date.parse(last.captured_at)<3000)return null
+  this.complete=null
   return result
  }
  last(){return this.previous}
