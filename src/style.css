@@ -683,3 +683,61 @@ input::placeholder,textarea::placeholder{color:#648b9a}
 @keyframes map-layer-appear{from{opacity:0;transform:translateY(-5px) scale(.99)}to{opacity:1;transform:translateY(0) scale(1)}}
 @media(max-width:850px){.ambient-field-orbit-a{right:-70vw;width:150vw;opacity:.43}.ambient-field-orbit-b{left:-85vw;width:145vw;opacity:.2}.ambient-field-glow{opacity:.12;filter:blur(55px)}}
 @media(prefers-reduced-motion:reduce){.ambient-field-orbit,.ambient-field-glow{will-change:auto;transform:none!important;animation:none!important}.map-layer-menu[open] .map-layer-panel{animation:none}}
+
+/* EMPRISES TOPO — full-width gloved-tablet field ergonomics */
+.topo-workspace{display:grid;gap:19px;animation:section-arrive .25s ease both}
+.topo-hero{position:relative;overflow:hidden;padding:32px 36px;border-radius:20px;min-height:180px;border:1px solid #65cfcb33;background:radial-gradient(ellipse at 87% 22%,#24566d88,transparent 58%),linear-gradient(115deg,#113745,#071f30);display:flex;justify-content:space-between;align-items:flex-start;gap:20px}
+.topo-hero::before{content:'';position:absolute;inset:-40% -30% -70% 40%;pointer-events:none;background:repeating-radial-gradient(ellipse at 57% 51%,transparent 0 15px,#62ded529 16px,#62ded529 17px,transparent 18px 30px);transform:rotate(-15deg)}
+.topo-hero>div{position:relative;z-index:1}.topo-hero h2{color:#edfcfa;font-size:clamp(28px,3.8vw,46px);letter-spacing:-.06em;line-height:1.04;font-weight:680;margin:15px 0}
+.topo-hero p{color:#bbd7da;line-height:1.65;font-size:13px;max-width:680px;margin:0}
+.topo-network{display:flex;gap:8px;align-items:center;padding:11px 15px;border-radius:12px;background:#1a6157bd;border:1px solid #4baf9c5e;font-weight:700;font-size:12px;white-space:nowrap;color:#c1fff1}
+.topo-network.offline{background:#5b432caa;border-color:#a57b45;color:#fce0b1}
+.topo-project-toolbar{display:flex;align-items:end;justify-content:space-between;gap:14px;flex-wrap:wrap;background:#0d2b3a;border:1px solid #3b586565;padding:15px;border-radius:14px}
+.topo-project-toolbar>label{display:grid;gap:7px;flex:1;min-width:245px;color:#a6cbd3;font-size:12px;font-weight:700}
+.topo-project-toolbar select{max-width:720px;min-height:48px}
+.topo-toolbar-actions,.topo-device-buttons,.topo-sync-actions{display:flex;gap:9px;flex-wrap:wrap}
+.topo-toolbar-actions button{min-height:46px;padding:12px 16px;font-size:12px}
+.topo-field-layout{display:grid;grid-template-columns:minmax(320px,.82fr) minmax(340px,1.18fr);gap:20px;align-items:start}
+.topo-field-panel,.topo-map-panel,.topo-sync-panel,.topo-policy,.topo-supervision{padding:22px;border-radius:17px}
+.topo-field-panel .panel-head{align-items:center}.topo-field-panel .panel-head h3{display:flex;align-items:center;gap:9px;font-size:18px;margin:8px 0}
+.topo-fix-badge{padding:9px 13px;border-radius:9px;background:#44382d;color:#ffd2a2;font-size:11px;font-weight:800;white-space:nowrap;border:1px solid #b88e514b}
+.topo-fix-badge.fixed{background:#15584b;color:#9bffdc;border-color:#47bfaa6e}
+.topo-device-buttons button{font-size:11px;min-height:44px}
+.topo-fix-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:17px 0}
+.topo-fix-grid>div{padding:13px;display:grid;gap:6px;border:1px solid #ffffff20;background:#0b2836;border-radius:10px;overflow:hidden}
+.topo-fix-grid span,.topo-elevation span{font-size:10px;color:#9dbfc7}
+.topo-fix-grid strong{font-size:15px;color:#e8fafa;font-weight:800;overflow-wrap:anywhere}
+.topo-geodesy{padding:17px;border-radius:13px;border:1px solid #3a68737a;background:#102e3b;margin:18px 0}
+.topo-geodesy .panel-head h3{margin:0 0 15px;font-size:15px;display:flex;align-items:center;gap:9px}
+.topo-geodesy label,.topo-capture label,.topo-policy label{display:grid;gap:7px;color:#bbd8db;font-size:11px;font-weight:680;margin:0 0 12px}
+.topo-geodesy input:not([type=checkbox]),.topo-geodesy select,.topo-capture input,.topo-capture select,.topo-policy input,.topo-policy select{background:#0b2533;border:1px solid #3b6673;color:#d9f3f1;border-radius:9px;min-height:46px;padding:11px}
+.topo-geodesy input[type=file]{font-size:11px}
+.topo-geodesy-row{margin-top:12px}
+.topo-geodesy .topo-confirm-datum,.topo-policy .topo-confirm-datum{display:flex;align-items:flex-start;gap:10px;line-height:1.5;font-size:11px;margin:15px 0}
+.topo-confirm-datum input[type=checkbox]{margin-top:2px;min-width:17px;min-height:17px;accent-color:#5ce2d2}
+.topo-elevation{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:12px 0}
+.topo-elevation>div{display:grid;gap:6px;padding:10px;background:#0b2333;border:1px solid #ffffff17;border-radius:9px}
+.topo-elevation strong{color:#d8f8ee;font-size:13px}
+.topo-capture{border-top:1px solid #ffffff1b;margin-top:20px;padding-top:15px}
+.topo-capture h3{margin:4px 0 17px;font-size:18px}
+.topo-families{display:flex;gap:7px;overflow-x:auto;padding:2px 0 13px;scrollbar-width:thin}
+.topo-families button{padding:8px 12px;white-space:nowrap;font-size:11px;background:#1b7774}
+.topo-families button.ghost{background:#102f3e;color:#b1d0d6}
+.topo-multi-hint{border:1px solid #8ccfba67;background:#134b49;border-radius:9px;padding:11px;margin:10px 0;color:#cbffec;font-size:12px}
+.topo-capture-button{width:100%;min-height:65px;margin-top:10px;border-radius:13px;font-size:17px;font-weight:800;background:linear-gradient(110deg,#0c978f,#1cbbb0);box-shadow:0 10px 30px #037e7e33}
+.topo-map-column{display:grid;gap:17px}
+.topo-map-panel .panel-head h3{font-size:18px}.topo-map{height:clamp(420px,65vh,820px);border:1px solid #63848b80;border-radius:11px;background:#102633}
+.topo-map-footer{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:11px;color:#93bbc2;padding-top:13px}
+.topo-sync-panel p{color:#9fc3ca;line-height:1.65;font-size:12px}
+.topo-sync-actions button{font-size:12px}
+.topo-message{padding:14px 18px;background:#123d3b;border:1px solid #408e7f;color:#b2f6d8;border-radius:10px;font-size:12px}
+.topo-technical{display:flex;align-items:start;gap:10px;background:#342e28;border:1px solid #98774c;border-radius:12px;padding:15px 18px;font-size:11px;line-height:1.7;color:#e5cbaa;margin:0}
+.topo-supervision .panel-head h3,.topo-policy h3{font-size:17px}
+.topo-point-table{display:grid;gap:6px;margin:15px 0;max-height:70vh;overflow:auto}
+.topo-point-head,.topo-point-row{display:grid;grid-template-columns:1.1fr 1.4fr .65fr .7fr;gap:12px;align-items:center;padding:13px 10px}
+.topo-point-head{background:#164151;color:#a4d5d9;font-size:10px;font-weight:850;letter-spacing:.08em;text-transform:uppercase}
+.topo-point-row{background:#0d2c3b;border:1px solid #ffffff15;border-radius:8px;font-size:11px}
+.topo-point-row>span:first-child{display:grid;gap:5px}.topo-point-row strong{color:#eaf9f8}.topo-point-row small{color:#84b1bb}
+.topo-policy label{margin:14px 0}
+@media(max-width:1190px){.topo-field-layout{grid-template-columns:1fr}.topo-map{height:440px}}
+@media(max-width:650px){.topo-hero{padding:24px 20px;display:grid;gap:15px}.topo-hero h2{font-size:30px}.topo-network{width:max-content}.topo-fix-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.topo-field-panel{padding:14px}.topo-fix-grid strong{font-size:12px}.topo-elevation strong{font-size:11px}.topo-point-row,.topo-point-head{grid-template-columns:1fr 1fr}.topo-map{height:390px}}
