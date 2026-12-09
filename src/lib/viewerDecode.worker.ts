@@ -1,5 +1,5 @@
-import {Las} from 'copc'
-import type {CloudData,RasterData,ViewerData,ViewerUnit,ViewerWorkerMessage} from './viewerTypes'
+import {Copc,Las,type Hierarchy} from 'copc'
+import type {CloudData,RasterData,RasterGeo,ViewerData,ViewerUnit,ViewerWorkerMessage} from './viewerTypes'
 
 const progress=(message:string)=>self.postMessage({progress:message} satisfies ViewerWorkerMessage)
 const rgbOffsets:Record<number,number>={2:20,3:28,5:28,7:30,8:30,10:30}
@@ -13,10 +13,13 @@ async function cloud(file:File,max:number):Promise<CloudData>{
  if(!Number.isSafeInteger(count)||count<=0||record<(recordLengths[format]??Infinity)||start<227||start>=file.size||
   !hdr.scale.every(n=>n>0&&Number.isFinite(n))||![...hdr.min,...hdr.max,...hdr.offset].every(Number.isFinite))throw Error('En-tête LAS/LAZ incomplet ou invalide.')
  if(!compressed&&count>Math.floor((file.size-start)/record))throw Error('Fichier LAS tronqué.')
- if(compressed&&(file.size>220*1024*1024||count>25_000_000))throw Error('Ce LAZ monolithique dépasse la capacité de prévisualisation. Utilise un extrait ou un LAS non compressé.')
- const step=Math.ceil(count/max),sample=Math.ceil(count/step)
+ const signature=await file.slice(hdr.headerLength+2,hdr.headerLength+6).text()
+ const indexed=compressed&&hdr.vlrCount>0&&signature==='copc'
+ if(compressed&&!indexed&&(file.size>220*1024*1024||count>25_000_000))throw Error('Ce LAZ monolithique dépasse la capacité de prévisualisation. Utilise un extrait ou un fichier COPC.')
+ const step=Math.ceil(count/max),sample=indexed?Math.min(max,count):Math.ceil(count/step)
  const positions=new Float32Array(sample*3)
  const colors=rgbOffsets[format]!==undefined?new Uint8Array(sample*3):null
+ const classes=new Uint8Array(sample),intensity=new Uint16Array(sample)
  const origin=hdr.min.map((n,i)=>n/2+hdr.max[i]/2) as CloudData['origin']
  const scaled=hdr.offset.map((n,i)=>n-origin[i])
  let written=0
@@ -29,14 +32,58 @@ async function cloud(file:File,max:number):Promise<CloudData>{
     colors[written*3+axis]=n>255?n>>8:n
    }
   }
+  intensity[written]=data.getUint16(pos+12,true)
+  classes[written]=format>=6?data.getUint8(pos+16):data.getUint8(pos+15)&31
   written++
  }
- if(compressed){
+ if(indexed){
+  progress('Lecture de l’index COPC…')
+  const get=async(start:number,end:number)=>{
+   if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<=start||end-start>64*1024*1024)
+    throw Error('Index COPC invalide.')
+   return new Uint8Array(await file.slice(start,end).arrayBuffer())
+  }
+  const copc=await Copc.create(get),laz=await lazDecoder()
+  const nodes=new Map<string,Hierarchy.Node>(),seen=new Set<number>()
+  const pages:[string,Hierarchy.Page][]=[['0-0-0-0',copc.info.rootHierarchyPage]]
+  function depth(key:string){return Number(key.split('-')[0])}
+  let available=0
+  while(pages.length&&seen.size<128&&available<sample*3&&nodes.size<30_000){
+   pages.sort((a,b)=>depth(b[0])-depth(a[0]))
+   const [,page]=pages.pop()!
+   if(seen.has(page.pageOffset))continue
+   seen.add(page.pageOffset)
+   const subtree=await Copc.loadHierarchyPage(get,page)
+   for(const [key,node] of Object.entries(subtree.nodes)){
+    if(!node||node.pointCount<=0||node.pointCount*record>32*1024*1024||nodes.has(key))continue
+    nodes.set(key,node);available+=node.pointCount
+   }
+   for(const [key,next] of Object.entries(subtree.pages))if(next&&!seen.has(next.pageOffset))pages.push([key,next])
+  }
+  const levels=new Map<number,Hierarchy.Node[]>()
+  for(const [key,node] of nodes){
+   const level=depth(key)
+   const entries=levels.get(level)
+   if(entries)entries.push(node);else levels.set(level,[node])
+  }
+  for(const [,entries] of [...levels].sort((a,b)=>a[0]-b[0])){
+   const size=entries.reduce((sum,node)=>sum+node.pointCount,0),budget=Math.min(sample-written,size)
+   if(!budget)break
+   let first=0
+   for(const node of entries){
+    const from=Math.floor(first*budget/size),to=Math.floor((first+node.pointCount)*budget/size)
+    first+=node.pointCount
+    if(from===to)continue
+    const bytes=await Copc.loadPointDataBuffer(get,copc.header,node,laz)
+    const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength)
+    for(let i=0;i<to-from;i++)write(view,Math.floor(i*node.pointCount/(to-from))*record)
+   }
+   progress('Aperçu COPC · '+Math.floor(written*100/sample)+' %')
+  }
+  if(!written)throw Error('Aucun point exploitable dans les nœuds COPC.')
+ }else if(compressed){
   progress('Décompression LAZ…')
-  const [{default:create},{default:wasm}]=await Promise.all([
-   import('laz-perf/lib/web/laz-perf.js'),import('laz-perf/lib/web/laz-perf.wasm?url')
-  ])
-  const laz=await create({locateFile:()=>wasm})
+  const laz=await lazDecoder()
   const bytes=new Uint8Array(await file.arrayBuffer())
   const blob=laz._malloc(bytes.length),row=laz._malloc(record)
   const reader=new laz.LASZip()
@@ -63,36 +110,71 @@ async function cloud(file:File,max:number):Promise<CloudData>{
    if(i% (chunk*8)===0)progress('Lecture LAS · '+Math.floor(i*100/count)+' %')
   }
  }
- return {kind:'cloud',positions,colors:colors?.some(n=>n>0)?colors:null,origin,total:count,unit:await cloudUnit(file,hdr)}
+ return {kind:'cloud',positions:positions.subarray(0,written*3),colors:colors?.some(n=>n>0)?colors.subarray(0,written*3):null,
+  classes:classes.subarray(0,written),intensity:intensity.subarray(0,written),origin,
+  bounds:{min:hdr.min,max:hdr.max},total:count,...await cloudReference(file,hdr)}
 }
-async function cloudUnit(file:File,hdr:ReturnType<typeof Las.Header.parse>):Promise<ViewerUnit>{
+async function lazDecoder(){
+ const [{default:create},{default:wasm}]=await Promise.all([
+  import('laz-perf/lib/web/laz-perf.js'),import('laz-perf/lib/web/laz-perf.wasm?url')
+ ])
+ return create({locateFile:()=>wasm})
+}
+async function cloudReference(file:File,hdr:ReturnType<typeof Las.Header.parse>):Promise<{unit:ViewerUnit;epsg:number|null}>{
+ let unit:ViewerUnit='u.',epsg:number|null=null
+ const decode=new TextDecoder()
+ function readWkt(wkt:string){
+  const start=wkt.search(/\b(?:PROJCRS|PROJCS|PROJECTEDCRS)\s*\[/i)
+  if(start>=0){
+   let end=start,level=0,quoted=false
+   for(;end<wkt.length;end++){
+    const c=wkt[end]
+    if(c==='"')quoted=!quoted
+    if(quoted)continue
+    if(c==='[')level++
+    if(c===']'&&--level===0){end++;break}
+   }
+   const outer=wkt.slice(start,end).trim()
+   const code=outer.match(/(?:AUTHORITY|ID)\s*\[\s*"EPSG"\s*,\s*"?(\d+)"?[^\]]*\]\s*\]\s*$/i)
+   if(code)epsg=Number(code[1])
+   const units=[...outer.matchAll(/(?:LENGTHUNIT|UNIT)\s*\[\s*"[^"]+"\s*,\s*([0-9.]+)/gi)]
+   const factor=Number(units.at(-1)?.[1])
+   if(factor===1)unit='m'
+   if(Math.abs(factor-.3048)<1e-10||Math.abs(factor-1200/3937)<1e-10)unit='ft'
+  }
+ }
  try{
   const headerEnd=Math.min(hdr.pointDataOffset,2*1024*1024)
   const reader=new DataView(await file.slice(0,headerEnd).arrayBuffer())
-  const utf8=new TextDecoder()
   let at=hdr.headerLength
   for(let i=0;i<hdr.vlrCount&&at+54<=reader.byteLength;i++){
-   const vendor=utf8.decode(new Uint8Array(reader.buffer,at+2,16)).replace(/\0.*$/,'')
+   const vendor=decode.decode(new Uint8Array(reader.buffer,at+2,16)).replace(/\0.*$/,'')
    const id=reader.getUint16(at+18,true),len=reader.getUint16(at+20,true)
    at+=54
    if(at+len>reader.byteLength)break
    if(vendor==='LASF_Projection'&&id===34735){
     for(let k=at+8;k+8<=at+len;k+=8){
-     if(reader.getUint16(k,true)===3076&&reader.getUint16(k+2,true)===0){
-      const unit=reader.getUint16(k+6,true)
-      return unit===9001?'m':unit===9002?'ft':'u.'
-     }
+     if(reader.getUint16(k+2,true)!==0)continue
+     const key=reader.getUint16(k,true),value=reader.getUint16(k+6,true)
+     if(key===3076)unit=value===9001?'m':value===9002||value===9003?'ft':'u.'
+     if(key===3072&&value>0&&value!==32767)epsg=value
     }
    }
-   if(vendor==='LASF_Projection'&&id===2112){
-    const wkt=utf8.decode(new Uint8Array(reader.buffer,at,len))
-    const units=[...wkt.matchAll(/(?:LENGTHUNIT|UNIT)\s*\[\s*"[^"]+"\s*,\s*([0-9.]+)/gi)]
-    if(/^\s*(PROJCRS|PROJCS|COMPD_CS|COMPOUNDCRS)/.test(wkt)&&units.length&&units.every(m=>[1,0.0174532925199433].some(u=>Math.abs(Number(m[1])-u)<1e-10)))return 'm'
-   }
+   if(vendor==='LASF_Projection'&&id===2112)readWkt(decode.decode(new Uint8Array(reader.buffer,at,len)).replace(/\0.*$/,''))
    at+=len
   }
+  let offset=hdr.evlrOffset
+  for(let i=0;i<Math.min(hdr.evlrCount,128)&&!epsg&&offset>=hdr.pointDataOffset&&offset+60<=file.size;i++){
+   const bytes=await file.slice(offset,offset+60).arrayBuffer(),record=new DataView(bytes)
+   const size=Number(record.getBigUint64(20,true)),vendor=decode.decode(new Uint8Array(bytes,2,16)).replace(/\0.*$/,'')
+   if(!Number.isSafeInteger(size)||offset+60+size>file.size)break
+   if(vendor==='LASF_Projection'&&record.getUint16(18,true)===2112&&size<=1_000_000)
+    readWkt(decode.decode(await file.slice(offset+60,offset+60+size).arrayBuffer()).replace(/\0.*$/,''))
+   offset+=60+size
+  }
  }catch{/* Coordinates remain in file units if the metadata is unavailable. */}
- return 'u.'
+ if(unit==='u.'&&epsg!==null&&(epsg===2154||epsg===9794||(epsg>=3942&&epsg<=3950)||(epsg>=9842&&epsg<=9850)||(epsg>=32601&&epsg<=32760)))unit='m'
+ return {unit,epsg}
 }
 
 async function ortho(file:File,limit:number):Promise<RasterData>{
@@ -107,23 +189,30 @@ async function ortho(file:File,limit:number):Promise<RasterData>{
  if(preview.getWidth()*preview.getHeight()>(limit<=2048?36_000_000:80_000_000))throw Error('Cette orthophoto nécessite des pyramides internes ou un extrait pour être affichée ici.')
  const ratio=Math.min(1,limit/Math.max(sourceWidth,sourceHeight))
  const width=Math.max(1,Math.round(sourceWidth*ratio)),height=Math.max(1,Math.round(sourceHeight*ratio))
- let worldWidth=sourceWidth,worldHeight=sourceHeight,unit:ViewerUnit='px',note=''
- try{
-  const m=image.fileDirectory.getValue('ModelTransformation') as number[]|undefined
-  if(m&&(Math.abs(m[1])>1e-10||Math.abs(m[4])>1e-10))throw Error('Raster tourné')
-  const [west,south,east,north]=image.getBoundingBox()
+ let geo:RasterGeo|null=null
+ const m=image.fileDirectory.getValue('ModelTransformation') as number[]|undefined
+ const tie=(await image.getTiePoints())[0]
+ const pixel=image.fileDirectory.getValue('ModelPixelScale') as number[]|undefined
+ let affine:RasterGeo['affine']|null=null
+ if(m?.length===16)affine=[m[0],m[1],m[3],m[4],m[5],m[7]]
+ else if(tie&&pixel?.length&&pixel[0]&&pixel[1]){
+  affine=[pixel[0],0,tie.x-tie.i*pixel[0],0,-pixel[1],tie.y+tie.j*pixel[1]]
+ }
+ if(affine?.every(Number.isFinite)&&Math.abs(affine[0]*affine[4]-affine[1]*affine[3])>1e-30){
   const keys=image.getGeoKeys()
-  const projection=Number(keys?.ProjectedCSTypeGeoKey)
+  const geographic=keys?.GTModelTypeGeoKey===2
+  const epsg=Number(geographic?keys?.GeographicTypeGeoKey:keys?.ProjectedCSTypeGeoKey)
   const linear=Number(keys?.ProjLinearUnitsGeoKey)
-  if(keys?.GTModelTypeGeoKey===2&&Math.abs(north)<=90&&Math.abs(south)<=90&&east>west&&north>south){
-   worldWidth=(east-west)*111195*Math.cos((north+south)*Math.PI/360)
-   worldHeight=(north-south)*111195;unit='m';note='Échelle métrique estimée au centre du raster.'
-  }else if(Number.isFinite(projection)&&east>west&&north>south&&(linear===9001||linear===9002||
-   (!Number.isFinite(linear)&&(projection===2154||projection===9794||(projection>=3942&&projection<=3950)||(projection>=32601&&projection<=32760))))){
-   worldWidth=east-west;worldHeight=north-south
-   unit=linear===9002?'ft':'m';note='EPSG:'+projection
+  const angleUnit=Number(keys?.GeogAngularUnitsGeoKey)
+  const knownMetric=epsg===2154||epsg===9794||epsg===3857||(epsg>=3942&&epsg<=3950)||(epsg>=32601&&epsg<=32760)
+  const native=geographic?(angleUnit===9102||(!Number.isFinite(angleUnit)&&epsg===4326)?'deg':null)
+   :linear===9002?'ft':linear===9003?'us-ft':linear===9001||(!Number.isFinite(linear)&&knownMetric)?'m':null
+  if(keys?.GTRasterTypeGeoKey===2){
+   affine[2]-=(affine[0]+affine[1])/2
+   affine[5]-=(affine[3]+affine[4])/2
   }
- }catch{/* The preview can still be measured in pixels. */}
+  geo={affine,epsg:Number.isInteger(epsg)&&epsg>0&&epsg!==32767?epsg:null,native}
+ }
  progress('Préparation de l’orthophoto…')
  const rgb=await preview.readRGB({width,height,interleave:true})
  if(rgb.length!==width*height*3&&rgb.length!==width*height*4)throw Error('Bandes couleur non prises en charge pour cette orthophoto.')
@@ -131,7 +220,7 @@ async function ortho(file:File,limit:number):Promise<RasterData>{
  for(let i=0;i<width*height;i++){
   buffer[i*4]=rgb[i*bands];buffer[i*4+1]=rgb[i*bands+1];buffer[i*4+2]=rgb[i*bands+2];buffer[i*4+3]=bands===4?rgb[i*bands+3]:255
  }
- return {kind:'raster',image:await createImageBitmap(new ImageData(buffer,width,height),{imageOrientation:'flipY'}),width:worldWidth,height:worldHeight,sourceWidth,sourceHeight,unit,note}
+ return {kind:'raster',image:await createImageBitmap(new ImageData(buffer,width,height),{imageOrientation:'flipY'}),width:sourceWidth,height:sourceHeight,sourceWidth,sourceHeight,unit:'px',geo}
 }
 
 async function load(file:File,max:number,limit:number):Promise<ViewerData>{
@@ -140,16 +229,16 @@ async function load(file:File,max:number,limit:number):Promise<ViewerData>{
  if(!/\.(jpe?g|png|webp)$/i.test(file.name))throw Error('Formats acceptés : LAS, LAZ, GeoTIFF, JPEG, PNG et WebP.')
  const raw=await createImageBitmap(file,{imageOrientation:'flipY'})
  const width=raw.width,height=raw.height,ratio=Math.min(1,limit/Math.max(width,height))
- if(ratio===1)return {kind:'raster',image:raw,width,height,sourceWidth:width,sourceHeight:height,unit:'px',note:''}
+ if(ratio===1)return {kind:'raster',image:raw,width,height,sourceWidth:width,sourceHeight:height,unit:'px',geo:null}
  try{
   const image=await createImageBitmap(raw,{resizeWidth:Math.max(1,Math.round(width*ratio)),resizeHeight:Math.max(1,Math.round(height*ratio))})
-  return {kind:'raster',image,width,height,sourceWidth:width,sourceHeight:height,unit:'px',note:''}
+  return {kind:'raster',image,width,height,sourceWidth:width,sourceHeight:height,unit:'px',geo:null}
  }finally{raw.close()}
 }
 self.onmessage=({data}:{data:{file:File;max:number;limit:number}})=>{
  void load(data.file,data.max,data.limit).then(result=>{
   if(result.kind==='cloud'){
-   const transfer:Transferable[]=[result.positions.buffer as ArrayBuffer]
+   const transfer:Transferable[]=[result.positions.buffer as ArrayBuffer,result.classes.buffer as ArrayBuffer,result.intensity.buffer as ArrayBuffer]
    if(result.colors)transfer.push(result.colors.buffer as ArrayBuffer)
    self.postMessage({data:result} satisfies ViewerWorkerMessage,{transfer})
   }else self.postMessage({data:result} satisfies ViewerWorkerMessage,{transfer:[result.image]})
