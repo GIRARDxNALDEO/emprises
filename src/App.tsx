@@ -1,5 +1,5 @@
-import {useCallback,useEffect,useRef,useState} from 'react'
-import {Archive,ChevronDown,ArrowRight,Calculator,Download,Eye,EyeOff,FileImage,FolderOpen,LayoutDashboard,LogOut,MapPinned,Plus,Settings2,Shield,Trash2,Search,SlidersHorizontal,MapPin,ChevronRight,Plane,RotateCcw,Ruler} from 'lucide-react'
+import {lazy,Suspense,useCallback,useEffect,useRef,useState} from 'react'
+import {Archive,ChevronDown,ArrowRight,Calculator,Download,Eye,EyeOff,FileImage,FolderOpen,LayoutDashboard,LogOut,MapPinned,Plus,Settings2,Shield,Trash2,Search,SlidersHorizontal,MapPin,ChevronRight,Plane,RotateCcw,Ruler,Box} from 'lucide-react'
 import {supabase,isConfigured} from './lib/supabase'
 import {ZoneMap} from './components/ZoneMap'
 import {MissionWeather} from './components/MissionWeather'
@@ -20,6 +20,8 @@ import type {User} from '@supabase/supabase-js'
 type Organization={id:string,name:string}
 type Affaire={id:string,reference:string,title:string,commune:string,client:string,status:string,organization_id:string,selected_aircraft_id?:string|null,planned_altitude_m?:number|null,feasibility?:string,feasibility_notes?:string;topo_mode?:SurveyMode;topo_access_only?:boolean}
 type Aircraft={id:string,organization_id:string,registration:string,model:string}
+const ViewerWorkspace=lazy(()=>import('./components/ViewerWorkspace'))
+
 export default function App(){
  const shellRef=useRef<HTMLDivElement|null>(null)
 
@@ -83,7 +85,7 @@ export default function App(){
  const [title,setTitle]=useState('')
  const [client,setClient]=useState('')
  const [commune,setCommune]=useState('')
- const [view,setView]=useState<'dashboard'|'active'|'archive'|'trash'|'requests'|'fleet'|'users'|'topo'>('dashboard')
+ const [view,setView]=useState<'dashboard'|'active'|'archive'|'trash'|'requests'|'fleet'|'users'|'topo'|'viewer'>('dashboard')
  const [affaireSearch,setAffaireSearch]=useState('')
  const [affaireFilter,setAffaireFilter]=useState('all')
  const [showNewAffaire,setShowNewAffaire]=useState(false)
@@ -199,14 +201,19 @@ export default function App(){
  }
  function openDashboardAffaire(affaire:DashboardAffaire){setView('active');setOrg(affaire.organization_id);setSelected(affaire);setMessage('')}
 
+ const missionGeometryRequest=useRef(0)
  const loadZones=useCallback(async()=>{
+  const requestId=++missionGeometryRequest.current
   if(!supabase||!selected)return
-  const {data,error}=await supabase.rpc('get_affaire_zones_geojson',{p_affaire:selected.id})
-  if(error){setMessage(error.message);return}
-  const {data:tracks,error:trackError}=await supabase.rpc('get_affaire_flight_tracks',{p_affaire:selected.id})
-  // Migration 015 may not have been executed yet; existing surface missions still work.
-  if(trackError&&!/PGRST202|42883|not found|schema cache/i.test(trackError.message))setMessage('Lecture des trajets : '+trackError.message)
-  setZones([...(data??[]) as ZoneJson[],...(!trackError&&Array.isArray(tracks)?tracks as ZoneJson[]:[])])
+  const p_affaire=selected.id
+  const [surfaces,tracks]=await Promise.all([
+   supabase.rpc('get_affaire_zones_geojson',{p_affaire}),
+   supabase.rpc('get_affaire_flight_tracks',{p_affaire}),
+  ])
+  if(requestId!==missionGeometryRequest.current)return
+  if(surfaces.error)setMessage('Lecture des emprises · '+surfaces.error.message)
+  if(tracks.error&&!/PGRST202|42883|not found|schema cache/i.test(tracks.error.message))setMessage('Lecture des trajets · '+tracks.error.message)
+  setZones([...(Array.isArray(surfaces.data)?surfaces.data as ZoneJson[]:[]),...(Array.isArray(tracks.data)?tracks.data as ZoneJson[]:[])])
  },[selected])
  useEffect(()=>{void loadOrgs()},[loadOrgs])
  useEffect(()=>{void loadAffaires()},[loadAffaires])
@@ -268,8 +275,8 @@ export default function App(){
  async function setAccountPassword(e:React.FormEvent){e.preventDefault();if(!supabase)return;if(newPassword.length<12){setMessage('Utilise un mot de passe d’au moins 12 caractères.');return}if(newPassword!==confirmPassword){setMessage('Les deux mots de passe sont différents.');return}const {error}=await supabase.auth.updateUser({password:newPassword});if(error){setMessage(error.message);return}setNewPassword('');setConfirmPassword('');setSettingPassword(false);setMessage('Mot de passe défini. Ton compte est prêt.')}
  function fillDaylightHours(){
   const coords=centerOfMission(zones)
-  if(!coords){setMessage('Ajoute une emprise pour calculer les heures solaires à cet endroit.');return}
-  const startDay=flightStart.slice(0,10)||new Date().toLocaleDateString('en-CA')
+  if(!coords){setMessage('Ajoute une emprise ou un tracé pour calculer les heures solaires à cet endroit.');return}
+  const startDay=flightStart.slice(0,10)||new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
   const endDay=flightEnd.slice(0,10)||startDay
   const morning=solarEvents(startDay,coords),evening=solarEvents(endDay,coords)
   if(!morning||!evening){setMessage('Impossible de calculer les heures de lever/coucher pour cette période.');return}
@@ -308,13 +315,14 @@ export default function App(){
  return <div ref={shellRef} className={`app-shell ${naldeoTheme?'theme-naldeo':'theme-rhotor'}`}>
   <div className="ambient-field" aria-hidden="true"><div className="ambient-field-orbit ambient-field-orbit-a"/><div className="ambient-field-orbit ambient-field-orbit-b"/><div className="ambient-field-glow"/></div>
   <aside className="sidebar"><div className="brand"><img className="brand-app-icon" src={`${import.meta.env.BASE_URL}emprises-icon.svg`} alt="" aria-hidden="true"/><div><strong>EMPRISES</strong><small>{naldeoTheme?'Espace missions · NALDEO':'Espace missions · RHOTOR'}</small></div></div>
-   <button type="button" className="mobile-nav-toggle ghost" onClick={()=>setMobileNav(v=>!v)} aria-expanded={mobileNav} aria-controls="app-navigation">Menu <ChevronDown size={16}/></button><nav id="app-navigation" className={mobileNav?'menu-expanded':''} aria-label="Navigation principale"><div className="nav-section-label">ESPACE DE TRAVAIL</div><button className={view==='dashboard'?'nav-active':''} onClick={()=>{setSelected(null);setView('dashboard')}}><LayoutDashboard size={18}/> Tableau de bord</button><button className={view==='active'?'nav-active':''} onClick={()=>{setSelected(null);setView('active')}}><FolderOpen size={18}/> Mes affaires</button><button className={view==='topo'?'nav-active':''} onClick={()=>{setSelected(null);setTopoEntry(null);setView('topo')}}><Ruler size={18}/> TOPO</button>{isAnyAdmin&&<><div className="nav-section-label">ADMINISTRATION</div><button className={view==='requests'?'nav-active':''} onClick={()=>{setSelected(null);setView('requests')}}><Shield size={18}/> Demandes en attente <span className="request-count">{requests.length}</span></button><button className={view==='fleet'?'nav-active':''} onClick={()=>{setSelected(null);setView('fleet')}}><MapPinned size={18}/> Parc aéronefs</button><button className={view==='users'?'nav-active':''} onClick={()=>{setSelected(null);setView('users')}}><Shield size={18}/> Utilisateurs</button></>}<div className="nav-section-label">DOSSIERS</div><button className={view==='archive'?'nav-active':''} onClick={()=>{setSelected(null);setView('archive')}}><Archive size={18}/> Archives</button>{isAnyAdmin&&<button className={view==='trash'?'nav-active':''} onClick={()=>{setSelected(null);setView('trash')}}><Trash2 size={18}/> Corbeille</button>}</nav>
+   <button type="button" className="mobile-nav-toggle ghost" onClick={()=>setMobileNav(v=>!v)} aria-expanded={mobileNav} aria-controls="app-navigation">Menu <ChevronDown size={16}/></button><nav id="app-navigation" className={mobileNav?'menu-expanded':''} aria-label="Navigation principale"><div className="nav-section-label">ESPACE DE TRAVAIL</div><button className={view==='dashboard'?'nav-active':''} onClick={()=>{setSelected(null);setView('dashboard')}}><LayoutDashboard size={18}/> Tableau de bord</button><button className={view==='active'?'nav-active':''} onClick={()=>{setSelected(null);setView('active')}}><FolderOpen size={18}/> Mes affaires</button><button className={view==='topo'?'nav-active':''} onClick={()=>{setSelected(null);setTopoEntry(null);setView('topo')}}><Ruler size={18}/> TOPO</button><button className={view==='viewer'?'nav-active':''} onClick={()=>{setSelected(null);setMobileNav(false);setView('viewer')}}><Box size={18}/> VIEWER</button>{isAnyAdmin&&<><div className="nav-section-label">ADMINISTRATION</div><button className={view==='requests'?'nav-active':''} onClick={()=>{setSelected(null);setView('requests')}}><Shield size={18}/> Demandes en attente <span className="request-count">{requests.length}</span></button><button className={view==='fleet'?'nav-active':''} onClick={()=>{setSelected(null);setView('fleet')}}><MapPinned size={18}/> Parc aéronefs</button><button className={view==='users'?'nav-active':''} onClick={()=>{setSelected(null);setView('users')}}><Shield size={18}/> Utilisateurs</button></>}<div className="nav-section-label">DOSSIERS</div><button className={view==='archive'?'nav-active':''} onClick={()=>{setSelected(null);setView('archive')}}><Archive size={18}/> Archives</button>{isAnyAdmin&&<button className={view==='trash'?'nav-active':''} onClick={()=>{setSelected(null);setView('trash')}}><Trash2 size={18}/> Corbeille</button>}</nav>
    <div className="sidebar-bottom"><div className="sidebar-user"><span className="sidebar-avatar">{(user.email??'U').slice(0,1).toUpperCase()}</span><div><strong>Mon espace</strong><small>{user.email}</small></div></div><button onClick={()=>supabase?.auth.signOut()}><LogOut size={16}/> Déconnexion</button></div>
   </aside>
-  <main className="content"><header className="top"><div className="top-title"><span className="eyebrow">{naldeoTheme?'NALDEO · GESTION DES MISSIONS DRONE':'RHOTOR SOLUTIONS · GESTION DES MISSIONS DRONE'}</span><h1>{selected?selected.reference+' · '+selected.title:view==='dashboard'?'Tableau de bord':view==='requests'?'Demandes en attente':view==='fleet'?'Parc aéronefs':view==='users'?'Administration · Utilisateurs':view==='archive'?'Archives':view==='trash'?'Corbeille':'Mes affaires'}</h1></div><div className="top-actions"><span className="top-context"><Plane size={15}/> Centre de mission</span><select value={org} onChange={e=>setOrg(e.target.value)} aria-label="Organisation">{orgs.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select></div></header>
+  <main className="content"><header className="top"><div className="top-title"><span className="eyebrow">{naldeoTheme?'NALDEO · GESTION DES MISSIONS DRONE':'RHOTOR SOLUTIONS · GESTION DES MISSIONS DRONE'}</span><h1>{selected?selected.reference+' · '+selected.title:view==='dashboard'?'Tableau de bord':view==='viewer'?'Viewer':view==='requests'?'Demandes en attente':view==='fleet'?'Parc aéronefs':view==='users'?'Administration · Utilisateurs':view==='archive'?'Archives':view==='trash'?'Corbeille':'Mes affaires'}</h1></div><div className="top-actions"><span className="top-context"><Plane size={15}/> Centre de mission</span><select value={org} onChange={e=>setOrg(e.target.value)} aria-label="Organisation">{orgs.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select></div></header>
    {message&&<p className={'notice app-toast '+(/erreur|error|impossible|non autoris|permission|refus|échec/i.test(message)?'app-toast-error':'app-toast-success')} role="status">{message}<button aria-label="Fermer la notification" onClick={()=>setMessage('')}>×</button></p>}
    {!selected&&view==='dashboard'?<MissionDashboard orgs={orgs} adminOrgIds={adminOrgIds} onOpen={openDashboardAffaire} onRequests={()=>{setSelected(null);setView('requests')}} onAffaires={()=>{setSelected(null);setView('active')}}/>
    :!selected&&view==='users'&&isAnyAdmin?<UserAdministration organizations={orgs} adminOrgIds={adminOrgIds} currentUserId={user.id}/>
+   :!selected&&view==='viewer'?<Suspense fallback={<p role="status">Chargement du Viewer…</p>}><ViewerWorkspace key={user.id} userId={user.id}/></Suspense>
    :!selected&&view==='topo'?<TopoWorkspace key={topoEntry?.id??'all'} affaires={affaires} userId={user.id} adminOrgIds={adminOrgIds} organizations={orgs} initialProjectId={topoEntry?.id} startInControl={topoEntry?.manage} onExit={()=>{setTopoEntry(null);setView('active');void loadAffaires()}}/>
     :!selected&&view==='fleet'&&isAnyAdmin?<section className="panel fleet-workspace"><div className="module-intro module-intro-fleet"><span className="section-overline">ÉQUIPEMENT · FLOTTE UAS</span><h2>La flotte, sous contrôle.</h2><p>Un parc partagé, des immatriculations à jour et les bons aéronefs disponibles pour chaque mission.</p><span className="module-intro-detail"><Plane size={15}/>{catalog.length} aéronef{catalog.length>1?'s':''} disponible{catalog.length>1?'s':''} dans le catalogue</span></div><div className="panel-head"><h3>Appareils et immatriculations</h3><span className="hint">Administration des modèles et numéros UAS</span></div><p className="hint">Chaque drone est rattaché à son organisation. Seul un administrateur peut compléter ce catalogue et attribuer un aéronef à une mission.</p><div className="fleet-grid"><div className="fleet-list">{adminOrgIds.flatMap(orgId=>catalog.filter(x=>x.organization_id===orgId).map(a=><div className="fleet-item" key={a.id}><div><strong>{a.model}</strong><small>{a.registration} · {(orgs.find(o=>o.id===a.organization_id)?.name??'Organisation').replace(/^RHOTOR SOLUTIONS$/i,'RHOTOR')}</small></div><button className="ghost" onClick={()=>void disableAircraft(a)}>Désactiver</button></div>))}</div><form className="new-form fleet-form" onSubmit={addAircraft}><h3>Ajouter un aéronef</h3><label>Organisation<select required value={fleetOrg} onChange={e=>setFleetOrg(e.target.value)}>{adminOrgIds.map(id=><option value={id} key={id}>{orgs.find(o=>o.id===id)?.name??id}</option>)}</select></label><label>Modèle<input required value={aircraftModel} onChange={e=>setAircraftModel(e.target.value)} placeholder="Ex. DJI Matrice 4E"/></label><label>Numéro d’enregistrement UAS<input required value={aircraftRegistration} onChange={e=>setAircraftRegistration(e.target.value)} placeholder="UAS-FR-…"/></label><button disabled={fleetBusy||!fleetOrg}>Ajouter au parc</button></form></div></section>
    :!selected&&view==='requests'&&isAnyAdmin?<section className="panel requests-workspace"><div className="module-intro module-intro-requests"><span className="section-overline">ADMINISTRATION · VALIDATION</span><h2>Décider avec une vue claire.</h2><p>Retrouvez les demandes des équipes, examinez les périmètres et prenez les décisions de validation.</p><span className="module-intro-detail"><Shield size={15}/>{requests.length} demande{requests.length>1?'s':''} en attente</span></div><div className="panel-head"><h3>Dossiers à examiner</h3><span className="hint">{requests.length} dossier(s) à traiter</span></div>{requests.length===0&&<p className="hint">Aucune demande en attente. Les affaires apparaissent ici lorsqu'un chargé d'affaires les transmet.</p>}<div className="request-list">{requests.map(request=><div className="request-card" key={request.id}><div><span className="eyebrow">{orgs.find(o=>o.id===request.organization_id)?.name??'Organisation'}</span><h3>{request.reference} · {request.title}</h3><p className="hint">{request.commune||'Commune non renseignée'} · {request.client||'Client non renseigné'}</p></div><button className="request-open" onClick={()=>openAdminRequest(request)}>Examiner la mission et ses emprises <ArrowRight size={16}/></button></div>)}</div></section>

@@ -10,7 +10,7 @@ import {pointLabel,waterSurface} from './topoBathymetry'
 import type {PhotoDraft} from './topoPhoto'
 
 export type TopoPoint={
- matricule?:string|null;water_depth_cm?:number|null
+ matricule?:string|null;water_depth_cm?:number|null;deleted_at?:string|null
  id:string;affaire_id:string;surveyor_id:string;captured_at:string
  lon:number;lat:number;z_ellipsoid_m:number|null;z_orthometric_m:number|null;geoid_sep_m:number|null
  receiver_msl_m:number|null;horizontal_epsg:number;geodetic_reference_verified:boolean;vertical_datum:'ELLIPSOID_ONLY'|'NGF-IGN69_RAF20';raf20_correction_m:number|null;raf20_sha256:string|null

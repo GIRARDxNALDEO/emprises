@@ -22,13 +22,17 @@ export function solarEvents(day:string,{lat,lon}:LonLat):{sunrise:string,sunset:
  return {sunrise:format(720-4*(lon+h)-eq),sunset:format(720-4*(lon-h)-eq)}
 }
 export function centerOfMission(zones:{geometry:{type:string,coordinates:unknown}}[]):LonLat|null{
- const pts:number[][]=[]
- for(const z of zones){
-  if(z.geometry.type!=='Polygon'&&z.geometry.type!=='MultiPolygon')continue
-  const polys=(z.geometry.type==='Polygon'?[z.geometry.coordinates]:z.geometry.coordinates) as number[][][][]
-  for(const poly of polys)for(const ring of poly)for(const pt of ring)if(Number.isFinite(pt[0])&&Number.isFinite(pt[1]))pts.push(pt)
+ let west=Infinity,east=-Infinity,south=Infinity,north=-Infinity
+ for(const {geometry:{type,coordinates}} of zones){
+  if(!Array.isArray(coordinates))continue
+  const lines=type==='LineString'?[coordinates]:type==='Polygon'?coordinates:type==='MultiPolygon'?coordinates.flat():[]
+  for(const line of lines){
+   if(!Array.isArray(line))continue
+   for(const p of line){
+    if(!Array.isArray(p)||!Number.isFinite(p[0])||!Number.isFinite(p[1])||Math.abs(p[0])>180||Math.abs(p[1])>90)continue
+    west=Math.min(west,p[0]);east=Math.max(east,p[0]);south=Math.min(south,p[1]);north=Math.max(north,p[1])
+   }
+  }
  }
- if(!pts.length)return null
- return {lat:(Math.min(...pts.map(x=>x[1]))+Math.max(...pts.map(x=>x[1])))/2,
-  lon:(Math.min(...pts.map(x=>x[0]))+Math.max(...pts.map(x=>x[0])))/2}
+ return Number.isFinite(west)?{lat:(south+north)/2,lon:(west+east)/2}:null
 }

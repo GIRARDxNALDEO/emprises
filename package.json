@@ -14,16 +14,20 @@
     "@supabase/supabase-js": "^2.57.0",
     "@tarikjabiri/dxf": "2.10.1",
     "@tmcw/togeojson": "7.1.4",
+    "copc": "0.0.9",
     "dxf-parser": "1.1.2",
     "exifr": "7.1.3",
     "fflate": "0.8.4",
+    "geotiff": "3.0.5",
+    "laz-perf": "0.0.7",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.468.0",
     "proj4": "2.23.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "shpjs": "6.2.0",
-    "sql.js": "1.17.0"
+    "sql.js": "1.17.0",
+    "three": "0.187.0"
   },
   "devDependencies": {
     "@types/geojson": "7946.0.16",
@@ -32,6 +36,7 @@
     "@types/react-dom": "^19.1.7",
     "@types/shpjs": "3.4.7",
     "@types/sql.js": "1.16.1",
+    "@types/three": "0.187.0",
     "@vitejs/plugin-react": "^4.7.0",
     "typescript": "~5.8.3",
     "vite": "^6.3.5"

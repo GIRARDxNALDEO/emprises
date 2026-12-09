@@ -1,3 +1,4 @@
+import {TopoMeasureDetails} from './TopoMeasureDetails'
 import {TopoActivity} from './TopoActivity'
 import {TopoLibraryEditor} from './TopoLibraryEditor'
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
@@ -39,6 +40,8 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
  const [affaireId,setAffaireId]=useState(initialProjectId??'')
  const [offline,setOffline]=useState(!navigator.onLine)
  const [pending,setPending]=useState<TopoPoint[]>([])
+ const [tablePointId,setTablePointId]=useState('')
+ const [focusedPoint,setFocusedPoint]=useState<TopoPoint|null>(null)
  const [remote,setRemote]=useState<TopoPoint[]>([])
  const [serverProject,setServerProject]=useState('')
  const [lastFix,setLastFix]=useState<GnssFix|null>(null)
@@ -173,8 +176,12 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
  const depth=waterDepth(depthInput)
  const groupVertex=openGroup?.next??1
  const pendingForProject=useMemo(()=>pending.filter(p=>p.affaire_id===affaireId&&p.surveyor_id===userId),[pending,affaireId,userId])
- const points=useMemo(()=>[...new Map([...remote.filter(p=>p.affaire_id===affaireId),...pendingForProject].map(p=>[p.id,p])).values()],
-  [remote,pendingForProject,affaireId])
+ const points=useMemo(()=>{
+  const indexed=new Map(remote.filter(p=>p.affaire_id===affaireId).map(p=>[p.id,p]))
+  for(const p of pendingForProject)if(!indexed.get(p.id)?.deleted_at)indexed.set(p.id,p)
+  return [...indexed.values()].filter(p=>!p.deleted_at)
+ },[remote,pendingForProject,affaireId])
+ const tablePoint=points.find(p=>p.id===tablePointId)
  const nearbyChoices=useMemo(()=>{
   if(!nearbyPointIds.length)return []
   const byId=new Map(points.map(point=>[point.id,point]))
@@ -320,7 +327,7 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
  },[affaireId,userId])
  useEffect(()=>{
   let alive=true
-  setRemote([]);setServerProject('');setSyncError('');setEditPoint(null)
+  setRemote([]);setServerProject('');setSyncError('');setEditPoint(null);setTablePointId('')
   if(!affaireId)return
   void (async()=>{
    const cached=await getTopoSetting<TopoPoint[]>('points:'+userId+':'+affaireId).catch(()=>null)
@@ -514,6 +521,37 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
   const coding=codingFor(point)
   setPanel(null)
   setEditPoint({point,code:point.code,dn:String(coding.dn??''),rotation:String(coding.rotation),description:point.description})
+ }
+ function openMeasuredPoint(point:TopoPoint){
+  enterField()
+  setHidden(current=>({...current,points:false}))
+  setFocusedPoint({...point})
+  inspect(point)
+ }
+ async function deleteMeasuredPoint(point:TopoPoint){
+  if(!isAdmin||offline||!supabase||point.affaire_id!==affaireId||busy||saving)return
+  const groupNote=point.group_id?' Le tracé auquel il appartient peut devenir incomplet.':''
+  if(!window.confirm('Supprimer le point '+pointLabel(point)+' ?'+groupNote)||!beginSave())return
+  try{
+   let synced=remote.some(p=>p.id===point.id)
+   if(!synced){
+    const {data,error}=await supabase.from('topo_points').select('id').eq('id',point.id).eq('affaire_id',affaireId).maybeSingle()
+    if(error)throw error
+    synced=Boolean(data)
+   }
+   if(synced){
+    const {error}=await supabase.rpc('admin_delete_topo_point',{p_id:point.id,p_affaire:affaireId})
+    if(error)throw error
+    setRemote(list=>list.map(p=>p.id===point.id?{...p,deleted_at:new Date().toISOString()}:p))
+   }
+   await removeTopoDraft(point.id)
+   await refreshQueue()
+   if(synced)await refreshRemote()
+   setTablePointId('')
+   if(editPoint?.point.id===point.id)setEditPoint(null)
+   setMessage('Point '+pointLabel(point)+' supprimé.')
+  }catch(e){setMessage('Suppression impossible · '+(e instanceof Error?e.message:String((e as {message?:string})?.message??e)))}
+  finally{endSave()}
  }
  function inspectNearby(point:TopoPoint,nearby:TopoPoint[]){
   if(nearby.length<2){inspect(point);return}
@@ -722,6 +760,7 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
   if(next==='codes'){setBrowseFamily(null);setCodeSearch('')}
  }
  function enterField(){
+  setFocusedPoint(null)
   setView('field');setFullScreen(window.matchMedia('(max-width: 1180px)').matches)
  }
  function openControl(area?:string){
@@ -791,7 +830,7 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
    </div>
    <div className={'topo-map-stage'+(panel||editPoint?' with-drawer':'')+(cane&&!panel&&!editPoint?' topo-cane':'')}>
     <div className="topo-map-window">
-    <TopoMap points={hidden.points?[]:points} fix={liveAge<6000?lastFix:null} fallback={deviceCenter} valid={shownQuality.good} base={base} opacity={baseOpacity/100} projectId={affaireId} openGroup={openGroup?.id} recenter={recenter} onPoint={inspectNearby}
+    <TopoMap points={hidden.points?[]:points} fix={liveAge<6000?lastFix:null} fallback={deviceCenter} valid={shownQuality.good} base={base} opacity={baseOpacity/100} projectId={affaireId} openGroup={openGroup?.id} recenter={recenter} focusedPoint={focusedPoint?.affaire_id===affaireId?focusedPoint:null} onPoint={inspectNearby}
      overlays={overlayLayers} photos={photoMap} target={target} annotationPoints={points} showMat={hidden.mat===false} showAlti={hidden.alti===false} onPhoto={photo=>{setEditPoint(null);setPhotoSelected(photo);setPanel('photos')}}/>
     <div className="topo-map-status">
      <button className={'topo-quality '+(shownQuality.good?'good':lastFix?'warn':'')} aria-expanded={panel==='gnss'} onClick={()=>showPanel('gnss')}>
@@ -1007,12 +1046,18 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
      <div className="topo-point-table">
       <div className="topo-point-head"><span>Objet</span><span>Horodatage</span><span>Précision H / V</span><span>État</span></div>
       {points.length===0&&<p className="topo-point-empty">Aucune mesure affichée pour ce chantier.</p>}
-      {points.map(p=><div key={p.id} className="topo-point-row">
+      {points.map(p=><button type="button" key={p.id} className="topo-point-row topo-point-select" aria-expanded={tablePointId===p.id} onClick={()=>setTablePointId(id=>id===p.id?'':p.id)}>
        <span><strong>{p.code}</strong><small>{p.description||codingFor(p).definition.label}</small></span>
        <span>{new Date(p.captured_at).toLocaleString('fr-FR')}</span><span>{metric(p.h_accuracy_m)} / {metric(p.v_accuracy_m)} m</span>
        <span>{pendingForProject.some(x=>x.id===p.id)?'Local':'Synchronisé'}</span>
-      </div>)}
+      </button>)}
      </div>
+     {tablePoint&&<section className="topo-measure-card" aria-label="Détail du point">
+      <TopoMeasureDetails point={tablePoint}/>
+      <div className="topo-toolbar-actions"><button type="button" onClick={()=>openMeasuredPoint(tablePoint)}><MapPin size={16}/> Ouvrir sur la carte</button>
+       {isAdmin&&<button type="button" className="danger" disabled={offline||busy||saving} onClick={()=>void deleteMeasuredPoint(tablePoint)}>Supprimer le point</button>}
+      </div>
+     </section>}
      {exportControls()}
     </section>
     <div className="topo-admin-stack">

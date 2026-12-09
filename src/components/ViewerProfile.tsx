@@ -1,0 +1,38 @@
+import type {ViewerPoint} from './ViewerCanvas'
+import type {CloudData} from '../lib/viewerTypes'
+import {downloadText} from '../lib/exports'
+
+export function buildProfile(cloud:CloudData,a:ViewerPoint,b:ViewerPoint,width:number){
+ const dx=b[0]-a[0],dy=b[1]-a[1],length=Math.hypot(dx,dy)
+ if(length<.000001)return null
+ const ux=dx/length,uy=dy/length
+ const entries:{distance:number;z:number;offset:number}[]=[]
+ let low=Infinity,high=-Infinity
+ for(let i=0;i<cloud.positions.length;i+=3){
+  const x=cloud.positions[i]-a[0],y=cloud.positions[i+1]-a[1],offset=y*ux-x*uy,distance=x*ux+y*uy
+  if(distance<0||distance>length||Math.abs(offset)>width/2)continue
+  const z=cloud.positions[i+2]+cloud.origin[2]
+  low=Math.min(low,z);high=Math.max(high,z)
+  entries.push({distance,z,offset})
+ }
+ return {length,low,high,entries}
+}
+export function ViewerProfile({profile,unit}:{profile:NonNullable<ReturnType<typeof buildProfile>>;unit:string}){
+ const {entries,low,high,length}=profile
+ if(!entries.length)return <p role="status">Aucun point dans la bande. Augmente sa largeur ou déplace les extrémités.</p>
+ const span=high-low||1
+ const sample=Math.ceil(entries.length/4500)
+ const dots=entries.filter((_,i)=>i%sample===0).map(e=>{
+  const x=59+e.distance/length*517,y=155-(e.z-low)/span*128
+  return 'M'+x.toFixed(2)+' '+y.toFixed(2)+'h.1'
+ }).join('')
+ return <section className="viewer-profile" aria-label="Profil de coupe">
+  <div className="viewer-toolbar"><strong>Profil de coupe</strong><span>{entries.length.toLocaleString('fr-FR')} points de l’aperçu</span>
+   <button type="button" className="ghost" onClick={()=>downloadText('profil-coupe.csv','distance_'+unit+';z_'+unit+';ecart_lateral_'+unit+'\n'+[...entries].sort((a,b)=>a.distance-b.distance).map(p=>[p.distance,p.z,p.offset].join(';')).join('\n'),'text/csv')}>CSV du profil</button></div>
+  <svg viewBox="0 0 600 190" role="img" aria-label="Distance cumulée et altitude des points dans la bande">
+   <path d="M58 16V156H582" fill="none" stroke="#688592"/>
+   <path d={dots} fill="none" stroke="#69e1ca" strokeWidth="2" strokeLinecap="round"/>
+   <g fill="#ccdee5" fontSize="11"><text x="4" y="24">{high.toFixed(2)}</text><text x="4" y="154">{low.toFixed(2)}</text><text x="58" y="175">0</text><text x="522" y="175">{length.toFixed(2)} {unit}</text><text x="12" y="185">Z · {unit}</text></g>
+  </svg>
+ </section>
+}

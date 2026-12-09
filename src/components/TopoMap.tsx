@@ -67,9 +67,9 @@ export function drawTopoSymbol(canvas:HTMLCanvasElement,coding:TopoCoding,previe
  context.fill()
 }
 
-export function TopoMap({points,fix,fallback,valid,base,opacity,projectId,openGroup,recenter,onPoint,overlays,photos,onPhoto,target,annotationPoints,showMat,showAlti}:{
+export function TopoMap({points,fix,fallback,valid,base,opacity,projectId,openGroup,recenter,focusedPoint,onPoint,overlays,photos,onPhoto,target,annotationPoints,showMat,showAlti}:{
  points:TopoPoint[];fix:GnssFix|null;fallback:GnssFix|null;valid:boolean;base:TopoBase;opacity:number;projectId:string
- openGroup:string|undefined;recenter:number;onPoint:(point:TopoPoint,nearby:TopoPoint[])=>void
+ openGroup:string|undefined;recenter:number;focusedPoint?:TopoPoint|null;onPoint:(point:TopoPoint,nearby:TopoPoint[])=>void
  annotationPoints:TopoPoint[];showMat:boolean;showAlti:boolean
  overlays:TopoLayer[];photos:TopoPhoto[];onPhoto:(photo:TopoPhoto)=>void;target:StakeTarget|null
 }){
@@ -322,5 +322,11 @@ export function TopoMap({points,fix,fallback,valid,base,opacity,projectId,openGr
   else if(points.length)map.current.fitBounds(L.latLngBounds(points.map(p=>[p.lat,p.lon])).pad(.2),{maxZoom:19,padding:[42,42]})
   else {const bounds=overlaysLayer.current?.getBounds();if(bounds?.isValid())map.current.fitBounds(bounds,{maxZoom:19,padding:[36,36]})}
  },[recenter,fix,fallback,points])
+ useEffect(()=>{
+  if(!focusedPoint||!map.current)return
+  const m=map.current
+  m.invalidateSize()
+  m.setView([focusedPoint.lat,focusedPoint.lon],Math.max(m.getZoom(),19))
+ },[focusedPoint])
  return <div ref={host} className={'topo-map'+(base==='none'?' topo-map-cad':'')} aria-label="Carte des levés topographiques"/>
 }
