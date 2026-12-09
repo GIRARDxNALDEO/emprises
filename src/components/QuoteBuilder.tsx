@@ -2,6 +2,8 @@ import {useCallback,useEffect,useMemo,useState} from 'react'
 import {Calculator,CarFront,Download,FileText,MapPin,RefreshCw,Route,Upload} from 'lucide-react'
 import {supabase} from '../lib/supabase'
 import type {ZoneJson} from '../lib/exports'
+import {centerOfMission} from '../lib/solarTimes'
+import {flightLineSegments} from '../lib/flightLine'
 import {getBrandAsset} from '../lib/sharedAssets'
 type Company='RHOTOR'|'NALDEO'
 type Affaire={id:string,reference:string,title:string,client:string,commune:string,organization_id:string}
@@ -18,22 +20,6 @@ const esc=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;
 const formatDate=(s:string)=>new Date(s+'T12:00:00').toLocaleDateString('fr-FR')
 const cents=(n:number)=>Math.round((n+Number.EPSILON)*100)/100
 const isPoint=(a:unknown):a is number[]=>Array.isArray(a)&&a.length>=2&&typeof a[0]==='number'&&typeof a[1]==='number'&&Number.isFinite(a[0])&&Number.isFinite(a[1])
-function centerOfZones(zones:ZoneJson[]):Point|null{
- const points:number[][]=[]
- for(const zone of zones){
-  const g=zone.geometry
-  if(g.type!=='Polygon'&&g.type!=='MultiPolygon')continue
-  const polygons=(g.type==='Polygon'?[g.coordinates]:g.coordinates) as unknown[]
-  for(const polygon of polygons){
-   if(!Array.isArray(polygon))continue
-   const outer=polygon[0]
-   if(Array.isArray(outer))for(const p of outer)if(isPoint(p))points.push(p)
-  }
- }
- if(!points.length)return null
- return [(Math.min(...points.map(p=>p[0]))+Math.max(...points.map(p=>p[0])))/2,
-         (Math.min(...points.map(p=>p[1]))+Math.max(...points.map(p=>p[1])))/2]
-}
 async function geocode(address:string):Promise<Point>{
  const u=new URL('https://data.geopf.fr/geocodage/search')
  u.searchParams.set('q',address);u.searchParams.set('limit','1')
@@ -81,7 +67,27 @@ export function QuoteBuilder({affaire,zones,company,estimateRevision,companyOrgI
  const [extraQty,setExtraQty]=useState('1')
  const [extraRate,setExtraRate]=useState('')
  const [printError,setPrintError]=useState('')
- const point=useMemo(()=>centerOfZones(zones),[zones])
+ const [flightRates,setFlightRates]=useState<Record<string,string>>({})
+ const center=useMemo(()=>centerOfMission(zones),[zones])
+ const point:Point|null=center?[center.lon,center.lat]:null
+ const hasSurface=zones.some(z=>z.geometry.type==='Polygon'||z.geometry.type==='MultiPolygon')
+ const flightTracks=useMemo(()=>zones.filter(z=>z.geometry.type==='LineString').map(z=>{
+  const length=Number(z.length_m)
+  const km=(Number.isFinite(length)&&length>0?length:flightLineSegments(z.geometry.coordinates).total)/1000
+  return {id:z.id,label:z.name||'Tracé',km}
+ }),[zones])
+ const pricedTracks=flightTracks.map(track=>{
+  const raw=flightRates[track.id],rate=raw?.trim()?Number(raw):NaN
+  const line:QuoteLine|null=Number.isFinite(rate)&&rate>=0&&track.km>0?
+   {id:'flight-'+track.id,label:'Acquisition linéaire · '+track.label,quantity:track.km,unit:'km',unit_price:rate,total_ht:cents(track.km*rate)}:null
+  return {...track,line}
+ })
+ const flightLines=pricedTracks.flatMap(track=>track.line?[track.line]:[])
+ const serverLines=hasSurface?(estimates?.lines??[]):[]
+ const canQuote=(hasSurface?Boolean(estimates):flightTracks.length>0)&&flightTracks.length===flightLines.length
+ const scope=[hasSurface&&estimates?Number(estimates.estimate.surface_ha).toLocaleString('fr-FR',{maximumFractionDigits:3})+' ha':null,
+  flightTracks.length?flightTracks.reduce((sum,track)=>sum+track.km,0).toLocaleString('fr-FR',{maximumFractionDigits:3})+' km de levé':null,
+  hasSurface&&estimates?estimates.estimate.gcp_count+' points GCP':null].filter(Boolean).join(' · ')
  useEffect(()=>{let disposed=false;setSharedLogo('');void getBrandAsset(selectedCompany==='NALDEO'?'logos/naldeo-logo':'logos/rhotor-logo').then(url=>{if(!disposed)setSharedLogo(url??'')});return()=>{disposed=true}},[selectedCompany])
  const kmRate=kmRates[selectedCompany]
  useEffect(()=>{if(!supabase)return;supabase.from('app_settings').select('organization_id,setting_value').eq('setting_key','km_rate_eur').then(({data})=>{if(!data)return;setKmRates(prev=>{const next={...prev};for(const item of data){const value=Number(item.setting_value);if(!Number.isFinite(value)||value<0)continue;if(item.organization_id===companyOrgIds.RHOTOR)next.RHOTOR=value;if(item.organization_id===companyOrgIds.NALDEO)next.NALDEO=value}return next})})},[companyOrgIds.RHOTOR,companyOrgIds.NALDEO])
@@ -104,7 +110,7 @@ export function QuoteBuilder({affaire,zones,company,estimateRevision,companyOrgI
  },[affaire.id])
  useEffect(()=>{void fetchEstimate()},[fetchEstimate,estimateRevision])
  async function autoRoute(){
-  if(!point){setRouteError('Enregistre d’abord une emprise polygonale : le centre sert de destination indicative.');return}
+  if(!point){setRouteError('Enregistre d’abord une emprise ou un tracé. Son centre sert de destination indicative.');return}
   setLoadingRoute(true);setRouteError('')
   try{
    const home=await geocode(addresses[selectedCompany])
@@ -123,10 +129,10 @@ export function QuoteBuilder({affaire,zones,company,estimateRevision,companyOrgI
  const validTravel=Number.isFinite(kmOneWay)&&kmOneWay>0&&Number.isFinite(tripCount)&&Number.isInteger(tripCount)&&tripCount>0&&tripCount<=365
  const totalKm=validTravel?cents(kmOneWay*2*tripCount):0
  const mileageCost=validTravel?cents(totalKm*kmRate):0
- const baseTotal=estimates?cents(estimates.lines.reduce((sum,l)=>sum+Number(l.total_ht),0)):0
+ const baseTotal=cents([...serverLines,...flightLines].reduce((sum,l)=>sum+Number(l.total_ht),0))
  const extraTotal=cents(additional.reduce((sum,l)=>sum+l.total_ht,0))
  const totalHT=cents(baseTotal+extraTotal+(includeTravel?mileageCost:0))
- const showLines=[...(estimates?.lines??[]),...additional]
+ const showLines=[...serverLines,...flightLines,...additional]
  function addLine(){
   const qty=Number(extraQty),rate=Number(extraRate)
   if(!extraLabel.trim()||!Number.isFinite(qty)||qty<=0||!Number.isFinite(rate)||rate<0){setPrintError('Renseigne un libellé, une quantité positive et un prix unitaire.');return}
@@ -134,7 +140,7 @@ export function QuoteBuilder({affaire,zones,company,estimateRevision,companyOrgI
   setExtraLabel('');setExtraQty('1');setExtraRate('');setPrintError('')
  }
  function print(){
-  if(!estimates){setPrintError('Crée d’abord un chiffrage serveur pour inclure les postes calculés du dossier.');return}
+  if(!canQuote){setPrintError('Complète les tarifs des tracés et ajoute un chiffrage des surfaces si le dossier en comporte.');return}
   if(includeTravel&&!validTravel){setPrintError('Complète la distance aller et le nombre d’allers-retours, ou désactive les déplacements.');return}
   if(selectedCompany==='NALDEO'&&!logo&&!sharedLogo){setPrintError('Logo officiel NALDEO indisponible dans la bibliothèque commune. Un administrateur doit le déposer une seule fois dans Publication Illiwap.');return}
   if(!issuerSiret.trim()){setPrintError('Renseigne le numéro SIRET de la société émettrice.');return}
@@ -166,7 +172,7 @@ export function QuoteBuilder({affaire,zones,company,estimateRevision,companyOrgI
   <div class="doc-label"><b>DEVIS</b><span>Réf. ${esc(affaire.reference)} · ${formatDate(quoteDate)}</span></div></header>
   <div class="grid"><div class="card"><div class="tag">ÉMETTEUR</div><p>${name}<br/>${esc(addresses[selectedCompany])}<br/>SIRET ${esc(issuerSiret)}</p></div>
   <div class="card"><div class="tag">DESTINATAIRE</div><p><strong>${esc(affaire.client||'Client à préciser')}</strong><br/>${esc(clientAddress).replace(/\n/g,'<br/>')}</p></div></div>
-  <div class="subject"><span>MISSION DRONE · ${esc(affaire.commune)}</span><h1>${esc(affaire.title)}</h1><span>Estimation technique enregistrée · ${Number(estimates.estimate.surface_ha).toLocaleString('fr-FR',{maximumFractionDigits:3})} ha · ${estimates.estimate.gcp_count} points GCP</span></div>
+  <div class="subject"><span>MISSION DRONE · ${esc(affaire.commune)}</span><h1>${esc(affaire.title)}</h1><span>${esc(scope)}</span></div>
   <table><thead><tr><th>Prestations / désignation</th><th>Qté</th><th>Unité</th><th class="right">PU HT</th><th class="right">Total HT</th></tr></thead><tbody>${lines}${kmRow}</tbody></table>
   <div class="summary"><div class="total"><span>TOTAL HT</span><strong>${formatEur(totalHT)}</strong></div></div>
   ${disclaimer}
@@ -180,7 +186,15 @@ export function QuoteBuilder({affaire,zones,company,estimateRevision,companyOrgI
  }
  return <section className="panel quote-builder"><div className="panel-head"><div><h3><FileText size={18}/> Générateur de devis PDF</h3><p className="hint">Devis A4 avec en-tête de la société, lignes de chiffrage enregistrées et déplacements au tarif administrateur.</p></div><button className="ghost" disabled={loadingEstimate} onClick={()=>void fetchEstimate()}><RefreshCw size={15}/> Recharger le chiffrage</button></div>
  <div className="quote-figures"><div><span>Prestations HT</span><strong>{formatEur(baseTotal)}</strong></div><div><span>Déplacements HT</span><strong>{includeTravel&&validTravel?formatEur(mileageCost):'—'}</strong></div><div className="quote-total"><span>Total devis HT</span><strong>{formatEur(totalHT)}</strong></div></div>
- {loadingEstimate?<p className="hint">Lecture des lignes de chiffrage…</p>:estimateError?<p className="quote-alert">{estimateError}</p>:!estimates?<p className="quote-alert">Aucun chiffrage serveur disponible. Clique sur « Créer le chiffrage » ci-dessus, puis recharge les lignes.</p>:<p className="hint">Chiffrage du {new Date(estimates.estimate.created_at).toLocaleDateString('fr-FR')} · {estimates.lines.length} poste(s) enregistrés · le devis réutilise exactement ces lignes.</p>}
+ {hasSurface&&(loadingEstimate?<p className="hint">Lecture des lignes de chiffrage…</p>:estimateError?<p className="quote-alert">{estimateError}</p>:!estimates?<p className="quote-alert">Aucun chiffrage serveur disponible. Clique sur « Créer le chiffrage » ci-dessus, puis recharge les lignes.</p>:<p className="hint">Chiffrage du {new Date(estimates.estimate.created_at).toLocaleDateString('fr-FR')} · {estimates.lines.length} poste(s) enregistrés · le devis reprend ces lignes surfaciques.</p>)}
+ {flightTracks.length>0&&<div className="quote-section"><h4><Route size={17}/> Acquisition au linéaire</h4>
+  {pricedTracks.map(track=><div className="quote-grid quote-linear-row" key={track.id}>
+   <div><strong>{track.label}</strong><p className="hint">{track.km.toLocaleString('fr-FR',{maximumFractionDigits:3})} km de levé</p></div>
+   <label>Prix HT par km de levé<input type="number" min="0" step="0.01" value={flightRates[track.id]??''}
+    onChange={e=>setFlightRates(r=>({...r,[track.id]:e.target.value}))}/></label>
+   <strong>{track.line?formatEur(track.line.total_ht):'—'}</strong>
+  </div>)}
+ </div>}
  <div className="quote-section"><h4><CarFront size={17}/> Déplacements et indemnités kilométriques</h4>
  <div className="quote-grid"><label>Point d'attachement<select value={selectedCompany} onChange={e=>{const next=e.target.value as Company;setSelectedCompany(next);setIssuerSiret(issuerSirets[next]);setLogo('');setDistance('');setTripSource(null)}}><option value="RHOTOR">RHOTOR — Les Assions</option><option value="NALDEO">NALDEO — Lachapelle-sous-Aubenas</option></select></label><div className="quote-origin"><span>Adresse de départ</span><strong>{addresses[selectedCompany]}</strong></div></div>
  <p className="hint"><MapPin size={13}/> Destination : centre de l'emprise de {affaire.commune||'la mission'} {point?(`(${point[1].toFixed(5)}, ${point[0].toFixed(5)})`):'— emprise non renseignée'}.</p>
@@ -201,7 +215,7 @@ export function QuoteBuilder({affaire,zones,company,estimateRevision,companyOrgI
  <label>Mentions fiscales / TVA<textarea rows={3} value={legalText} onChange={e=>setLegalText(e.target.value)} placeholder="Ex. TVA applicable et taux / franchise en base si légalement applicable"/></label>
  <label className="quote-full">Conditions de règlement<textarea rows={2} value={payment} onChange={e=>setPayment(e.target.value)}/></label>
  </div></div>
- <div className="quote-footer"><span><Download size={16}/> Export PDF A4 via la fenêtre d'impression</span><button disabled={!estimates} onClick={print}><FileText size={17}/> Générer le devis PDF</button></div>
+ <div className="quote-footer"><span><Download size={16}/> Export PDF A4 via la fenêtre d'impression</span><button disabled={!canQuote} onClick={print}><FileText size={17}/> Générer le devis PDF</button></div>
  {printError&&<p className="quote-alert" role="alert">{printError}</p>}
  </section>
 }

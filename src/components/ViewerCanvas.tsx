@@ -1,5 +1,8 @@
 import {useEffect,useRef} from 'react'
 import * as T from 'three'
+import {Line2} from 'three/addons/lines/Line2.js'
+import {LineGeometry} from 'three/addons/lines/LineGeometry.js'
+import {LineMaterial} from 'three/addons/lines/LineMaterial.js'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {colorForClass,inBox,snapCorner} from '../lib/viewerGeometry'
 import type {CloudData,ViewerBounds,ViewerColor,ViewerData,ViewerDrawing,ViewerPoint} from '../lib/viewerTypes'
@@ -84,7 +87,7 @@ export function ViewerCanvas({data,view,picking,snapAngles,marks,drawings,displa
   }
   function clearMarks(){
    for(const object of [...marksGroup.children]){
-    if(object instanceof T.Line||object instanceof T.Points){
+    if(object instanceof Line2||object instanceof T.Points){
      object.geometry.dispose();(object.material as T.Material).dispose()
     }
     marksGroup.remove(object)
@@ -95,12 +98,17 @@ export function ViewerCanvas({data,view,picking,snapAngles,marks,drawings,displa
    function stroke(points:ViewerPoint[],color:number,active:boolean){
     if(!points.length)return
     const geometry=new T.BufferGeometry().setFromPoints(points.map(p=>new T.Vector3(...p)))
-    const dot=new T.Points(geometry,new T.PointsMaterial({color,size:active?9:5,sizeAttenuation:false,depthTest:false}))
-    dot.renderOrder=4;marksGroup.add(dot)
     if(points.length>1){
-     const line=new T.Line(geometry.clone(),new T.LineBasicMaterial({color,depthTest:false}))
-     line.renderOrder=3;marksGroup.add(line)
+     const positions=points.flat()
+     for(const [width,shade,order] of [[active?7:5,0x101821,3],[active?3.5:2.5,color,4]]){
+      const line=new Line2(new LineGeometry().setPositions(positions),new LineMaterial({color:shade,linewidth:width,depthTest:false,depthWrite:false}))
+      line.frustumCulled=false;line.renderOrder=order;marksGroup.add(line)
+     }
     }
+    const outline=new T.Points(geometry,new T.PointsMaterial({color:0x101821,size:active?14:10,sizeAttenuation:false,depthTest:false,depthWrite:false}))
+    outline.renderOrder=5;marksGroup.add(outline)
+    const dot=new T.Points(geometry.clone(),new T.PointsMaterial({color,size:active?9:6,sizeAttenuation:false,depthTest:false,depthWrite:false}))
+    dot.renderOrder=6;marksGroup.add(dot)
    }
    panoramas=saved.filter(d=>d.layer==='PANORAMIQUES'&&d.kind==='point')
    for(const drawing of saved)stroke(drawing.kind==='polygon'?[...drawing.vertices,drawing.vertices[0]]:drawing.vertices,
@@ -112,8 +120,9 @@ export function ViewerCanvas({data,view,picking,snapAngles,marks,drawings,displa
    if(nearest instanceof T.Points)(nearest.material as T.PointsMaterial).size=n
    render()
   },picking:enabled=>{
-   controls.enableRotate=data.kind==='cloud'&&!enabled
-   controls.touches.ONE=enabled?T.TOUCH.PAN:data.kind==='cloud'?T.TOUCH.ROTATE:T.TOUCH.PAN
+   controls.enableRotate=data.kind==='cloud'
+   controls.mouseButtons.RIGHT=enabled&&data.kind==='cloud'?T.MOUSE.ROTATE:T.MOUSE.PAN
+   controls.touches.ONE=data.kind==='cloud'?T.TOUCH.ROTATE:T.TOUCH.PAN
    controls.mouseButtons.LEFT=enabled?T.MOUSE.PAN:data.kind==='cloud'?T.MOUSE.ROTATE:T.MOUSE.PAN
    cursor.visible=false
    render()

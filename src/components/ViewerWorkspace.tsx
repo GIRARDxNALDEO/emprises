@@ -1,6 +1,6 @@
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
 import {createPortal} from 'react-dom'
-import {Box,Camera,Crosshair,Image as ImageIcon,Layers3,Map as MapIcon,Maximize2,Move,Pencil,Ruler,Scissors,Trash2,Upload,X} from 'lucide-react'
+import {Box,Camera,Crosshair,FolderOpen,Image as ImageIcon,Layers3,Map as MapIcon,Maximize2,Move,Pencil,Ruler,Scissors,Settings2,SlidersHorizontal,Trash2,Upload,X} from 'lucide-react'
 import {ViewerCanvas} from './ViewerCanvas'
 import {ViewerMap,type ViewerBackground} from './ViewerMap'
 import {ViewerPanorama} from './ViewerPanorama'
@@ -10,9 +10,11 @@ import {localViewerStorage,type ViewerItem,type ViewerPano,type ViewerProject,ty
 import {alignedSection,classNames,colorForClass,facadeDirection,localBox,polygonMetrics} from '../lib/viewerGeometry'
 import {decimal,rasterDefaults,rasterMeasure,worldFile,type RasterOutput,type RasterSettings} from '../lib/viewerRaster'
 import {exportDrawingDxf} from '../lib/viewerDxf'
+import {matchingWorldFile,viewerSources} from '../lib/viewerImport'
 import {CRS_OPTIONS} from '../lib/topoGeodesy'
 import type {RasterNativeUnit,ViewerBounds,ViewerColor,ViewerData,ViewerDrawing,ViewerPoint,ViewerUnit,ViewerWorkerMessage} from '../lib/viewerTypes'
 
+type Drawer='tools'|'drawings'|'display'|'reference'|'map'|'files'
 type Mode='navigate'|'distance'|'surface'|'section'|'drawing'|'pano'
 type Alignment='free'|'facade'|'angle'
 const EMPTY:ViewerPoint[]=[]
@@ -29,6 +31,10 @@ const positive=(s:string)=>Math.max(0,decimal(s)||0)
 
 export default function ViewerWorkspace({userId,storage=localViewerStorage}:{userId:string;storage?:ViewerStorage}){
  const input=useRef<HTMLInputElement>(null)
+ const folder=useRef<HTMLInputElement>(null)
+ const [importFiles,setImportFiles]=useState<File[]>([])
+ const [drawer,setDrawer]=useState<Drawer|null>(null)
+ const [mapCenter,setMapCenter]=useState(0)
  const panoInput=useRef<HTMLInputElement>(null)
  const slot=useRef<HTMLDivElement>(null)
  const [portal]=useState(()=>document.createElement('div'))
@@ -143,7 +149,7 @@ export default function ViewerWorkspace({userId,storage=localViewerStorage}:{use
    setActive({name:file.name,id,data:result,file})
    setCamera(c=>({kind:result.kind==='cloud'?'orbit':'plan',revision:c.revision+1}))
    setProject(saved??EMPTY_PROJECT);setHidden(new Set());setHiddenLayers(new Set());setClipWorld(null);setColor('rgb');setOpacity(1)
-   setMapMode(false);setPanorama(null);setUnitOverride(null);setPointSize(2);reset('navigate')
+   setMapMode(false);setDrawer(null);setPanorama(null);setUnitOverride(null);setPointSize(2);reset('navigate')
    if(id)return
    void storage.save(userId,file).then(async item=>{
     if(generation===loadId.current)setActive(current=>current?{...current,id:item.id}:current)
@@ -172,6 +178,29 @@ export default function ViewerWorkspace({userId,storage=localViewerStorage}:{use
   }catch{setError('Ce fichier ne peut pas être retiré du cache.')}
  }
 
+ async function importSource(source:File,files:File[]){
+  setImportFiles([])
+  const companion=matchingWorldFile(source,files)
+  if(!companion){showFile(source);return}
+  cancel()
+  const generation=loadId.current
+  try{
+   if(companion.size>5000)throw Error('Fichier de calage trop volumineux.')
+   const affine=worldFile(await companion.text())
+   if(generation!==loadId.current)return
+   showFile(source,undefined,{...EMPTY_PROJECT,raster:{...rasterDefaults,world:affine}})
+  }catch(e){
+   if(generation===loadId.current)setError(companion.name+' · '+(e instanceof Error?e.message:'Calage illisible.'))
+  }
+ }
+ function receiveFiles(files:File[]){
+  const sources=viewerSources(files)
+  if(!sources.length){setError('Aucun nuage ou ortho compatible dans cette sélection.');return}
+  if(sources.length===1){void importSource(sources[0],files);return}
+  setImportFiles(files)
+  if(active)setDrawer('files')
+ }
+ function toggleDrawer(next:Drawer){setDrawer(current=>current===next?null:next)}
  function closeFile(){
   if(!active?.id&&(project.drawings.length||project.panos.length)&&!window.confirm('Fermer la session locale et perdre les annotations non enregistrées ?'))return
   cancel();setFull(false);setActive(null);setPanorama(null);setProject(EMPTY_PROJECT);reset('navigate')
@@ -179,6 +208,7 @@ export default function ViewerWorkspace({userId,storage=localViewerStorage}:{use
  function changeMode(next:Mode){
   if(raster&&next!=='navigate'&&!measure){setError('Renseigne le calage ou la taille de pixel dans « Référence et unités » pour mesurer en unités réelles.');return}
   reset(next);setAnchor(null);setMapMode(false)
+  setDrawer(next==='navigate'||next==='pano'?null:'tools')
   if(next==='section'||(next==='surface'&&raster))setCamera(c=>({kind:'plan',revision:c.revision+1}))
  }
  function editRaster<K extends keyof RasterSettings>(key:K,value:RasterSettings[K]){
@@ -234,29 +264,42 @@ export default function ViewerWorkspace({userId,storage=localViewerStorage}:{use
  const sceneDrawings=useMemo(()=>[...drawings,...panosAsDrawings],[drawings,panosAsDrawings])
  const status=mode==='distance'?'Vise le premier point, puis le second.':mode==='surface'?'Place les sommets dans l’ordre du contour.':
   mode==='section'?alignment==='free'?'Indique les deux extrémités de la coupe.':alignment==='facade'?'Vise un point sur la façade à détecter.':'Indique le centre de la coupe.':
-  mode==='drawing'?'Pointe les sommets sur le nuage. Le repère orange indique un angle détecté.':
+  mode==='drawing'?'Clic gauche pour pointer · Clic droit pour tourner · Orange quand un angle est détecté.':
   mode==='pano'?'Pointe la position de la prise de vue sur le nuage.':''
- const workspace=<section className={'panel viewer-workspace'+(full?' viewer-full':'')} aria-label="Viewer">
-  <header className="viewer-heading"><div><h2>Viewer</h2>{!active&&<p className="hint">Nuages de points et orthophotos sur cet appareil</p>}</div>
-   {active&&<div className="viewer-toolbar">
-    <button type="button" className="ghost" aria-label={full?'Quitter le plein écran':'Afficher en plein écran'} onClick={()=>setFull(v=>!v)}><Maximize2 size={17}/>{full?'Quitter le plein écran':'Plein écran'}</button>
-    <button type="button" className="ghost" onClick={closeFile}><X size={17}/> Fermer le fichier</button>
-   </div>}</header>
-  <div className={'viewer-drop'+(dragging?' viewer-drop-active':'')+(active?' viewer-drop-compact':'')}
-   onDragOver={event=>{event.preventDefault();setDragging(true)}} onDragLeave={()=>setDragging(false)}
-   onDrop={event=>{event.preventDefault();setDragging(false);const file=event.dataTransfer.files[0];if(file)showFile(file)}}>
-   <input ref={input} type="file" accept=".las,.laz,.tif,.tiff,.jpg,.jpeg,.png,.webp" hidden
-    onChange={event=>{const file=event.target.files?.[0];event.target.value='';if(file)showFile(file)}}/>
-   <button type="button" className="ghost" onClick={()=>input.current?.click()}><Upload size={17}/> {active?'Ouvrir un autre fichier':'Choisir ou déposer un fichier'}</button>
-   {active&&data?<div className="viewer-file"><strong>{active.name}</strong><span>{cloud?
-    cloud.total.toLocaleString('fr-FR')+' points · '+(cloud.positions.length/3).toLocaleString('fr-FR')+' dans l’aperçu':
-    raster?raster.sourceWidth+' × '+raster.sourceHeight+' · '+(measure?.note??(epsg?'EPSG:'+epsg:'Calage à préciser')):''}</span></div>:
-    <small>LAS · LAZ · GeoTIFF · JPEG · PNG · WebP</small>}
+ const fileControls=<>
+  <input ref={input} type="file" accept=".las,.laz,.tif,.tiff,.jpg,.jpeg,.png,.webp,.tfw,.jgw,.pgw,.wld,.tifw,.tfwx,.jgwx,.pgwx,.bpw,.webpw,.tiffw,.jpegw,.jpgw,.pngw" multiple hidden
+   onChange={event=>{const files=Array.from(event.currentTarget.files??[]);event.currentTarget.value='';if(files.length)receiveFiles(files)}}/>
+  <input ref={folder} type="file" aria-label="Choisir le dossier source" {...{webkitdirectory:''}} multiple hidden
+   onChange={event=>{const files=Array.from(event.currentTarget.files??[]);event.currentTarget.value='';if(files.length)receiveFiles(files)}}/>
+  <div className="viewer-launch-actions">
+   <button type="button" onClick={()=>input.current?.click()}><Upload size={17}/> Ouvrir des fichiers</button>
+   <button type="button" className="ghost" onClick={()=>folder.current?.click()}><FolderOpen size={17}/> Ouvrir un dossier</button>
   </div>
-  {progress&&<div className="viewer-toolbar" role="status"><span>{progress}</span><button type="button" className="ghost" onClick={cancel}>Annuler</button></div>}
-  {error&&<p className="viewer-alert" role="alert">{error}</p>}
-  {cacheNote&&<p className="hint" role="status">{cacheNote}</p>}
-  {active&&data&&<>
+  {importFiles.length>0&&<div className="viewer-import-list">
+   <strong>Choisis le jeu de données</strong>
+   {viewerSources(importFiles).map(file=><button type="button" className="ghost" key={file.webkitRelativePath||file.name}
+    onClick={()=>void importSource(file,importFiles)}>{file.webkitRelativePath||file.name}</button>)}
+   <button type="button" className="ghost" onClick={()=>setImportFiles([])}>Annuler cette sélection</button>
+  </div>}
+ </>
+ const dropHandlers={
+  onDragOver:(event:React.DragEvent)=>{event.preventDefault();setDragging(true)},
+  onDragLeave:(event:React.DragEvent)=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))setDragging(false)},
+  onDrop:(event:React.DragEvent)=>{event.preventDefault();setDragging(false);receiveFiles(Array.from(event.dataTransfer.files))},
+ }
+ const workspace=<section className={'viewer-workspace'+(active?' viewer-workspace-active':'')+(full?' viewer-full':'')} aria-label="Viewer">
+ {active&&data?<div className={'viewer-console'+(dragging?' viewer-drop-active':'')} {...dropHandlers}>
+  <header className="viewer-console-head">
+   <div className="viewer-file">
+    <strong>{active.name}</strong><span>{cloud?cloud.total.toLocaleString('fr-FR')+' points · '+(cloud.positions.length/3).toLocaleString('fr-FR')+' visibles':
+     raster?raster.sourceWidth+' × '+raster.sourceHeight+' · '+(measure?.note??(epsg?'EPSG:'+epsg:'Calage à préciser')):''}</span>
+   </div>
+   <div className="viewer-window-actions">
+    <button type="button" className="ghost" title="Fichiers" aria-label="Fichiers" aria-pressed={drawer==='files'} onClick={()=>toggleDrawer('files')}><FolderOpen size={17}/></button>
+    <button type="button" className="ghost" aria-label={full?'Quitter le plein écran':'Afficher en plein écran'} title={full?'Quitter le plein écran':'Plein écran'} onClick={()=>setFull(v=>!v)}><Maximize2 size={17}/></button>
+    <button type="button" className="ghost" aria-label="Fermer le fichier" title="Fermer le fichier" onClick={closeFile}><X size={17}/></button>
+   </div>
+  </header>
    <div className="viewer-toolbar viewer-primary" aria-label="Outils du Viewer">
     <button type="button" aria-pressed={mode==='navigate'&&!mapMode} className="ghost" onClick={()=>changeMode('navigate')}><Move size={17}/> Navigation</button>
     <button type="button" aria-pressed={mode==='distance'&&!mapMode} className="ghost" onClick={()=>changeMode('distance')}><Ruler size={17}/> Distance</button>
@@ -265,13 +308,33 @@ export default function ViewerWorkspace({userId,storage=localViewerStorage}:{use
      <button type="button" aria-pressed={mode==='section'&&!mapMode} className="ghost" onClick={()=>changeMode('section')}><Scissors size={17}/> Coupe</button>
      <button type="button" aria-pressed={mode==='drawing'&&!mapMode} className="ghost" onClick={()=>changeMode('drawing')}><Pencil size={17}/> Digitaliser</button>
     </>}
-    <button type="button" aria-pressed={mapMode} className="ghost" onClick={()=>{setError('');setMapMode(v=>!v)}}><MapIcon size={17}/> Carte</button>
+    <button type="button" aria-pressed={mapMode} className="ghost" onClick={()=>{setError('');setMapMode(v=>!v);setDrawer(mapMode?null:'map')}}><MapIcon size={17}/> Carte</button>
     {cloud&&!mapMode&&<button type="button" className="ghost" onClick={()=>setCamera(c=>({kind:c.kind==='plan'?'orbit':'plan',revision:c.revision+1}))}><Box size={17}/>{camera.kind==='plan'?'Vue 3D':'Vue en plan'}</button>}
-    {!mapMode&&<button type="button" className="ghost" onClick={()=>setCamera(c=>({...c,revision:c.revision+1}))}><Crosshair size={17}/> Recentrer</button>}
+    <button type="button" className="ghost" onClick={()=>mapMode?setMapCenter(v=>v+1):setCamera(c=>({...c,revision:c.revision+1}))}><Crosshair size={17}/> Recentrer</button>
    </div>
-   {!mapMode&&status&&<div className="viewer-tool-state" role="status">{status}{marks.length>0&&' · '+marks.length+' point(s)'}{mode==='drawing'&&marks.length>0&&
-    <button type="button" className="ghost" onClick={()=>setMarks(m=>m.slice(0,-1))}>Annuler le dernier point</button>}
+  <input ref={panoInput} type="file" accept=".jpg,.jpeg,.png,.webp" hidden onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)addPanorama(file)}}/>
+  <div className="viewer-scene">
+   {mapMode?<ViewerMap data={data} epsg={epsg} affine={project.raster.world??raster?.geo?.affine??null}
+    background={background} baseOpacity={baseOpacity} opacity={opacity} color={color} hidden={hidden} clip={clip} recenter={mapCenter}/>:
+    <ViewerCanvas key={active.name} data={data} view={camera} picking={mode!=='navigate'&&!closed} snapAngles={mode==='drawing'&&snap}
+     marks={strokes} pointSize={pointSize} display={display} drawings={sceneDrawings} onPanorama={id=>setPanorama(project.panos.find(p=>p.id===id)??null)} onError={setError} onPick={pick}/>}
+   <nav className="viewer-drawer-tabs" aria-label="Tiroirs du Viewer">
+    {mode!=='navigate'&&!mapMode&&<button type="button" aria-pressed={drawer==='tools'} onClick={()=>toggleDrawer('tools')}><Ruler size={17}/> Outil</button>}
+    {cloud&&<button type="button" aria-pressed={drawer==='drawings'} onClick={()=>toggleDrawer('drawings')}><Layers3 size={17}/> Dessins{project.drawings.length>0&&<b>{project.drawings.length}</b>}</button>}
+    {cloud&&<button type="button" aria-pressed={drawer==='display'} onClick={()=>toggleDrawer('display')}><SlidersHorizontal size={17}/> Affichage</button>}
+    {mapMode&&<button type="button" aria-pressed={drawer==='map'} onClick={()=>toggleDrawer('map')}><MapIcon size={17}/> Fonds</button>}
+    <button type="button" aria-pressed={drawer==='reference'} onClick={()=>toggleDrawer('reference')}><Settings2 size={17}/> Référence</button>
+   </nav>
+   {(!mapMode&&status||error||progress)&&<div className="viewer-scene-messages">
+    {!mapMode&&status&&<span>{status}{marks.length>0&&' · '+marks.length+' point(s)'}</span>}
+    {error&&<p className="viewer-alert" role="alert">{error}</p>}
+    {progress&&<div role="status">{progress} <button type="button" className="ghost" onClick={cancel}>Annuler</button></div>}
    </div>}
+   {drawer&&<aside className="viewer-drawer" aria-label="Réglages du Viewer">
+    <header><strong>{({tools:mode==='drawing'?'Digitalisation':mode==='section'?'Coupe':mode==='surface'?'Surface':'Outil',drawings:'Dessins et panoramiques',display:'Affichage du nuage',reference:'Référence et unités',map:'Fonds de carte',files:'Fichiers et partage'})[drawer]}</strong>
+     <button type="button" aria-label="Fermer le tiroir" className="ghost" onClick={()=>setDrawer(null)}><X size={17}/></button></header>
+    <div className="viewer-drawer-body">
+     {drawer==='tools'&&<>
    {!mapMode&&mode==='drawing'&&<div className="viewer-toolbar viewer-filters">
      <label>Géométrie<select value={shape} onChange={e=>{setShape(e.target.value as ViewerDrawing['kind']);setMarks(EMPTY)}}>
       <option value="point">Point</option><option value="line">Ligne 3D</option><option value="polygon">Polygone 3D</option>
@@ -281,14 +344,8 @@ export default function ViewerWorkspace({userId,storage=localViewerStorage}:{use
      <label className="viewer-check"><input type="checkbox" checked={snap} onChange={e=>setSnap(e.target.checked)}/> Accrochage aux angles</label>
      <button type="button" onClick={saveDrawing} disabled={marks.length<(shape==='point'?1:shape==='line'?2:3)}>Enregistrer le dessin</button>
     </div>}
-   {mapMode?<><div className="viewer-toolbar viewer-filters">
-    <label>Fond<select aria-label="Fond de carte" value={background} onChange={e=>setBackground(e.target.value as ViewerBackground)}><option value="plan">Plan OpenStreetMap</option><option value="ign">Orthophoto IGN</option><option value="none">Sans fond</option></select></label>
-    <label>Opacité du fond · {Math.round(baseOpacity*100)} %<input type="range" min="0" max="1" step=".05" value={baseOpacity} onChange={e=>setBaseOpacity(e.target.valueAsNumber)}/></label>
-    <label>Opacité du fichier · {Math.round(opacity*100)} %<input type="range" min="0" max="1" step=".05" value={opacity} onChange={e=>setOpacity(e.target.valueAsNumber)}/></label>
-   </div><ViewerMap data={data} epsg={epsg} affine={project.raster.world??raster?.geo?.affine??null}
-    background={background} baseOpacity={baseOpacity} opacity={opacity} color={color} hidden={hidden} clip={clip}/></>:
-    <ViewerCanvas key={active.name} data={data} view={camera} picking={mode!=='navigate'&&!closed} snapAngles={mode==='drawing'&&snap}
-     marks={strokes} pointSize={pointSize} display={display} drawings={sceneDrawings} onPanorama={id=>setPanorama(project.panos.find(p=>p.id===id)??null)} onError={setError} onPick={pick}/>}
+
+      {mode==='drawing'&&marks.length>0&&<button type="button" className="ghost" onClick={()=>setMarks(m=>m.slice(0,-1))}>Annuler le dernier point</button>}
    {!mapMode&&mode!=='navigate'&&<div className="viewer-controls">
     <div className="viewer-toolbar">
      {mode==='surface'&&marks.length>=3&&!closed&&<button className="ghost" type="button" onClick={()=>setClosed(true)}>Fermer la surface</button>}
@@ -317,25 +374,26 @@ export default function ViewerWorkspace({userId,storage=localViewerStorage}:{use
     </>}
 
    </div>}
-   <details className="viewer-adjustments" open={mapMode||undefined}><summary>Référence et unités</summary>
-    <div className="viewer-toolbar viewer-filters">
-     <label>SCR des données<input value={cloud?project.cloudEpsg:project.raster.epsg} placeholder={epsg?'EPSG:'+epsg:'Ex. EPSG:2154'} list="viewer-epsg"
-      onChange={e=>cloud?setProject(p=>({...p,cloudEpsg:e.target.value})):editRaster('epsg',e.target.value)}/></label>
-     <datalist id="viewer-epsg">{CRS_OPTIONS.map(c=><option key={c.code} value={c.code}>{c.label}</option>)}</datalist>
-     {cloud&&<label>Unité du nuage<select value={unit} onChange={e=>setUnitOverride(e.target.value as ViewerUnit)}>
-      <option value="u.">Unités du fichier</option><option value="m">Mètres</option><option value="ft">Pieds</option></select></label>}
-     {raster&&<>
-      <label>Unité du calage<select value={project.raster.native} onChange={e=>editRaster('native',e.target.value as RasterNativeUnit|'')}>
-       <option value="">Automatique</option><option value="m">Mètre</option><option value="ft">Pied international</option><option value="us-ft">Pied US</option><option value="deg">Degré</option></select></label>
-      <label>Unité des mesures<select value={project.raster.output} onChange={e=>editRaster('output',e.target.value as RasterOutput)}>
-       <option value="m">Mètre</option><option value="cm">Centimètre</option><option value="ft">Pied</option></select></label>
-      {!raster.geo&&!project.raster.world&&<label>Taille du pixel d’origine (m)<input inputMode="decimal" value={project.raster.gsd} onChange={e=>editRaster('gsd',e.target.value)}/></label>}
-      <label>Fichier de calage<input aria-label="Fichier de calage" type="file" accept=".tfw,.jgw,.pgw,.wld,.tfwx,.jgwx,.txt" onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void addWorldFile(file)}}/></label>
-      {project.raster.world&&<button type="button" className="ghost" onClick={()=>editRaster('world',null)}>Retirer le fichier de calage</button>}
+
      </>}
+     {drawer==='drawings'&&cloud&&<>
+    <div className="viewer-toolbar">
+     <button type="button" className="ghost" disabled={!project.drawings.length} onClick={()=>exportDrawingDxf(project.drawings,cloud.origin,unit)}>Exporter les dessins en DXF 3D</button>
+     <button type="button" className="ghost" onClick={()=>changeMode('pano')}><Camera size={17}/> Placer un panoramique 360°</button>
+
     </div>
-   </details>
-   {cloud&&<details className="viewer-adjustments"><summary>Affichage, classes et boîte de découpe</summary>
+    <div className="viewer-classes">{layers.map(name=><label className="viewer-check" key={name}><input type="checkbox" checked={!hiddenLayers.has(name)}
+     onChange={()=>setHiddenLayers(prev=>{const next=new Set(prev);if(next.has(name))next.delete(name);else next.add(name);return next})}/>{name}</label>)}</div>
+    {project.drawings.map((item,i)=><div className="viewer-file-row" key={item.id}>
+     <span>{shapeName[item.kind]} {i+1} · {item.layer}{item.label?' · '+item.label:''}</span>
+     <button type="button" className="ghost" aria-label={'Supprimer le dessin '+(i+1)} onClick={()=>setProject(p=>({...p,drawings:p.drawings.filter(d=>d.id!==item.id)}))}><Trash2 size={16}/></button>
+    </div>)}
+    {project.panos.map(p=><div className="viewer-file-row" key={p.id}>
+     <button type="button" className="ghost" onClick={()=>setPanorama(p)}><Camera size={17}/><span>{p.file.name}</span></button>
+     <button type="button" className="ghost" aria-label={'Retirer '+p.file.name} onClick={()=>{setProject(current=>({...current,panos:current.panos.filter(item=>item.id!==p.id)}));if(panorama?.id===p.id)setPanorama(null)}}><Trash2 size={16}/></button>
+    </div>)}
+   </>}
+     {drawer==='display'&&cloud&&<>
     <div className="viewer-toolbar viewer-filters">
      <label>Colorisation<select value={color} onChange={e=>setColor(e.target.value as ViewerColor)}><option value="rgb">Couleurs RGB</option>
       <option value="altitude">Altitude</option><option value="class">Classification LAS</option><option value="intensity">Intensité</option></select></label>
@@ -361,26 +419,57 @@ export default function ViewerWorkspace({userId,storage=localViewerStorage}:{use
      <input type="checkbox" checked={!hidden.has(code)} onChange={()=>toggleClass(code)}/><i style={{background:colorForClass(code)}}/>
      {code} · {classNames[code]??'Autre'} ({count.toLocaleString('fr-FR')})
     </label>)}</div>
-   </details>}
-   {cloud&&<details className="viewer-adjustments" open={mode==='drawing'||undefined}><summary>Dessins et panoramiques</summary>
-    <div className="viewer-toolbar">
-     <button type="button" className="ghost" disabled={!project.drawings.length} onClick={()=>exportDrawingDxf(project.drawings,cloud.origin,unit)}>Exporter les dessins en DXF 3D</button>
-     <button type="button" className="ghost" onClick={()=>changeMode('pano')}><Camera size={17}/> Placer un panoramique 360°</button>
-     <input ref={panoInput} type="file" accept=".jpg,.jpeg,.png,.webp" hidden onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)addPanorama(file)}}/>
+   </>}
+     {drawer==='reference'&&<>
+    <div className="viewer-toolbar viewer-filters">
+     <label>SCR des données<input value={cloud?project.cloudEpsg:project.raster.epsg} placeholder={epsg?'EPSG:'+epsg:'Ex. EPSG:2154'} list="viewer-epsg"
+      onChange={e=>cloud?setProject(p=>({...p,cloudEpsg:e.target.value})):editRaster('epsg',e.target.value)}/></label>
+     <datalist id="viewer-epsg">{CRS_OPTIONS.map(c=><option key={c.code} value={c.code}>{c.label}</option>)}</datalist>
+     {cloud&&<label>Unité du nuage<select value={unit} onChange={e=>setUnitOverride(e.target.value as ViewerUnit)}>
+      <option value="u.">Unités du fichier</option><option value="m">Mètres</option><option value="ft">Pieds</option></select></label>}
+     {raster&&<>
+      <label>Unité du calage<select value={project.raster.native} onChange={e=>editRaster('native',e.target.value as RasterNativeUnit|'')}>
+       <option value="">Automatique</option><option value="m">Mètre</option><option value="ft">Pied international</option><option value="us-ft">Pied US</option><option value="deg">Degré</option></select></label>
+      <label>Unité des mesures<select value={project.raster.output} onChange={e=>editRaster('output',e.target.value as RasterOutput)}>
+       <option value="m">Mètre</option><option value="cm">Centimètre</option><option value="ft">Pied</option></select></label>
+      {!raster.geo&&!project.raster.world&&<label>Taille du pixel d’origine (m)<input inputMode="decimal" value={project.raster.gsd} onChange={e=>editRaster('gsd',e.target.value)}/></label>}
+      <label>Fichier de calage<input aria-label="Fichier de calage" type="file" accept=".tfw,.jgw,.pgw,.wld,.tifw,.tfwx,.jgwx,.txt" onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void addWorldFile(file)}}/></label>
+      {project.raster.world&&<button type="button" className="ghost" onClick={()=>editRaster('world',null)}>Retirer le fichier de calage</button>}
+     </>}
     </div>
-    <div className="viewer-classes">{layers.map(name=><label className="viewer-check" key={name}><input type="checkbox" checked={!hiddenLayers.has(name)}
-     onChange={()=>setHiddenLayers(prev=>{const next=new Set(prev);if(next.has(name))next.delete(name);else next.add(name);return next})}/>{name}</label>)}</div>
-    {project.drawings.map((item,i)=><div className="viewer-file-row" key={item.id}>
-     <span>{shapeName[item.kind]} {i+1} · {item.layer}{item.label?' · '+item.label:''}</span>
-     <button type="button" className="ghost" aria-label={'Supprimer le dessin '+(i+1)} onClick={()=>setProject(p=>({...p,drawings:p.drawings.filter(d=>d.id!==item.id)}))}><Trash2 size={16}/></button>
-    </div>)}
-    {project.panos.map(p=><div className="viewer-file-row" key={p.id}>
-     <button type="button" className="ghost" onClick={()=>setPanorama(p)}><Camera size={17}/><span>{p.file.name}</span></button>
-     <button type="button" className="ghost" aria-label={'Retirer '+p.file.name} onClick={()=>{setProject(current=>({...current,panos:current.panos.filter(item=>item.id!==p.id)}));if(panorama?.id===p.id)setPanorama(null)}}><Trash2 size={16}/></button>
-    </div>)}
-   </details>}
-   {panorama&&<ViewerPanorama key={panorama.id} file={panorama.file} onClose={()=>setPanorama(null)}/>}
-  </>}
+   </>}
+     {drawer==='map'&&<div className="viewer-toolbar viewer-filters">
+    <label>Fond<select aria-label="Fond de carte" value={background} onChange={e=>setBackground(e.target.value as ViewerBackground)}><option value="plan">Plan OpenStreetMap</option><option value="ign">Orthophoto IGN</option><option value="none">Sans fond</option></select></label>
+    <label>Opacité du fond · {Math.round(baseOpacity*100)} %<input type="range" min="0" max="1" step=".05" value={baseOpacity} onChange={e=>setBaseOpacity(e.target.valueAsNumber)}/></label>
+    <label>Opacité du fichier · {Math.round(opacity*100)} %<input type="range" min="0" max="1" step=".05" value={opacity} onChange={e=>setOpacity(e.target.valueAsNumber)}/></label>
+</div>}
+     {drawer==='files'&&<>{fileControls}  <ViewerShare source={active?.file} project={project} onOpen={(file,saved)=>showFile(file,undefined,saved)}/>
+  <details className="viewer-library" open={!active||undefined} aria-label="Cache local du Viewer"><summary>Fichiers sur cet appareil · {items.length}</summary>
+   {!items.length&&<p className="hint">Aucun fichier en cache pour ce compte.</p>}
+   {items.map(item=><div key={item.id} className="viewer-file-row">
+    <button type="button" className="ghost" onClick={()=>void reopen(item)}><ImageIcon size={16}/><span>{item.name}</span><small>{size(item.size)}</small></button>
+    <button type="button" className="ghost" aria-label={'Retirer '+item.name+' du cache'} onClick={()=>{if(window.confirm('Retirer ce fichier et ses dessins du cache local ?'))void remove(item)}}><Trash2 size={16}/></button>
+   </div>)}
+  </details>
+</>}
+    </div>
+   </aside>}
+   {panorama&&<div className="viewer-panorama-overlay">   {panorama&&<ViewerPanorama key={panorama.id} file={panorama.file} onClose={()=>setPanorama(null)}/>}
+</div>}
+  </div>
+  {cacheNote&&<p className="hint" role="status">{cacheNote}</p>}
+ </div>:<div className={'viewer-launch'+(dragging?' viewer-drop-active':'')} {...dropHandlers}>
+  <div className="viewer-launch-grid" aria-hidden="true"/>
+  <div className="viewer-launch-content">
+   <div className="viewer-launch-icon"><Box size={28}/></div>
+   <h2>Viewer</h2>
+   <p>Dépose un nuage de points ou une orthophoto.</p>
+   <div className="viewer-launch-formats">LAS / LAZ / COPC <span/> GeoTIFF / JPG / PNG / WebP</div>
+   {fileControls}
+   <p className="viewer-launch-note">Pour associer le calage à l’ortho, ouvre leur dossier ou sélectionne les deux fichiers ensemble.</p>
+   {progress&&<div className="viewer-loading" role="status"><i/><span>{progress}</span><button type="button" className="ghost" onClick={cancel}>Annuler</button></div>}
+   {error&&<p className="viewer-alert" role="alert">{error}</p>}
+   {cacheNote&&<p className="hint" role="status">{cacheNote}</p>}
   <ViewerShare source={active?.file} project={project} onOpen={(file,saved)=>showFile(file,undefined,saved)}/>
   <details className="viewer-library" open={!active||undefined} aria-label="Cache local du Viewer"><summary>Fichiers sur cet appareil · {items.length}</summary>
    {!items.length&&<p className="hint">Aucun fichier en cache pour ce compte.</p>}
@@ -389,6 +478,9 @@ export default function ViewerWorkspace({userId,storage=localViewerStorage}:{use
     <button type="button" className="ghost" aria-label={'Retirer '+item.name+' du cache'} onClick={()=>{if(window.confirm('Retirer ce fichier et ses dessins du cache local ?'))void remove(item)}}><Trash2 size={16}/></button>
    </div>)}
   </details>
+
+  </div>
+ </div>}
  </section>
  return <><div ref={slot}/>{createPortal(workspace,portal)}</>
 }

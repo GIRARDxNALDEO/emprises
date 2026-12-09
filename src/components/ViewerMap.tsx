@@ -22,14 +22,13 @@ export function viewerProjection(epsg:number|null){
 }
 
 type Props={data:ViewerData;epsg:number|null;affine:RasterGeo['affine']|null;background:ViewerBackground;baseOpacity:number;opacity:number;
- color:ViewerColor;hidden:ReadonlySet<number>;clip:ViewerBounds|null}
+ recenter:number;color:ViewerColor;hidden:ReadonlySet<number>;clip:ViewerBounds|null}
 type Pixel=[number,number]
 type MapPoint={position:Pixel;index:number}
 function altitudeColor(t:number){return 'hsl('+Math.round(230*(1-Math.max(0,Math.min(1,t))))+' 92% 63%)'}
-export function ViewerMap({data,epsg,affine,background,baseOpacity,opacity,color,hidden,clip}:Props){
+export function ViewerMap({data,epsg,affine,background,baseOpacity,opacity,color,hidden,clip,recenter}:Props){
  const host=useRef<HTMLDivElement>(null)
- const canvas=useRef<HTMLCanvasElement>(null)
- const api=useRef<{map:L.Map;layer:L.TileLayer|null;draw:()=>void}|null>(null)
+ const api=useRef<{map:L.Map;layer:L.TileLayer|null;draw:()=>void;fit:()=>void}|null>(null)
  const transform=useMemo(()=>viewerProjection(epsg),[epsg])
  const prepared=useMemo(()=>{
   if(!transform)return null
@@ -69,24 +68,31 @@ export function ViewerMap({data,epsg,affine,background,baseOpacity,opacity,color
  const live=useRef({opacity,color,hidden,clip})
  live.current={opacity,color,hidden,clip}
  useEffect(()=>{
-  if(!host.current||!canvas.current||!prepared)return
+  if(!host.current||!prepared)return
   const element=host.current
-  const map=L.map(element,{zoomControl:true,zoomAnimation:false,preferCanvas:true,maxZoom:24})
-  const layerCanvas=canvas.current
+  const map=L.map(element,{zoomControl:true,zoomAnimation:false,fadeAnimation:false,preferCanvas:true,maxZoom:24})
+  const layerCanvas=L.DomUtil.create('canvas','viewer-map-overlay')
+  layerCanvas.setAttribute('aria-hidden','true')
   let raf=0
   let xmin=Infinity,ymin=Infinity,xmax=-Infinity,ymax=-Infinity
   for(const {position:[x,y]} of prepared.points){xmin=Math.min(xmin,x);xmax=Math.max(xmax,x);ymin=Math.min(ymin,y);ymax=Math.max(ymax,y)}
   const ll=(x:number,y:number)=>L.CRS.EPSG3857.pointToLatLng(L.point(x,y),0)
-  map.fitBounds(L.latLngBounds(ll(xmin,ymax),ll(xmax,ymin)),{padding:[35,35],maxZoom:21})
+  const bounds=L.latLngBounds(ll(xmin,ymax),ll(xmax,ymin))
+  const fit=()=>map.fitBounds(bounds,{padding:[35,35],maxZoom:21,animate:false})
+  fit()
+  map.getPanes().overlayPane.appendChild(layerCanvas)
   const ctx=layerCanvas.getContext('2d')!
   function draw(){
    cancelAnimationFrame(raf)
    raf=requestAnimationFrame(()=>{
     const size=map.getSize(),dpr=Math.min(devicePixelRatio,1.5)
+    layerCanvas.style.width=size.x+'px';layerCanvas.style.height=size.y+'px'
     layerCanvas.width=size.x*dpr;layerCanvas.height=size.y*dpr
     ctx.setTransform(dpr,0,0,dpr,0,0)
-    const scale=2**map.getZoom(),origin=map.getPixelBounds().min
-    if(!origin)return
+    const scale=map.options.crs!.scale(map.getZoom())/map.options.crs!.scale(0)
+    const topLeft=map.containerPointToLayerPoint(L.point(0,0))
+    L.DomUtil.setPosition(layerCanvas,topLeft)
+    const origin=map.getPixelOrigin().add(topLeft)
     const toScreen=([x,y]:Pixel):Pixel=>[x*scale-origin.x,y*scale-origin.y]
     if(data.kind==='cloud'){
      ctx.globalAlpha=live.current.opacity
@@ -113,11 +119,11 @@ export function ViewerMap({data,epsg,affine,background,baseOpacity,opacity,color
     }
    })
   }
-  api.current={map,layer:null,draw}
-  map.on('move zoom resize',draw)
+  api.current={map,layer:null,draw,fit}
+  map.on('move zoom zoomend viewreset resize',draw)
   const observer=new ResizeObserver(()=>{map.invalidateSize({pan:false});draw()});observer.observe(element)
   draw()
-  return ()=>{observer.disconnect();cancelAnimationFrame(raf);api.current=null;map.remove()}
+  return ()=>{observer.disconnect();cancelAnimationFrame(raf);api.current=null;layerCanvas.remove();map.remove()}
  },[prepared,data])
  useEffect(()=>{
   const current=api.current
@@ -127,8 +133,9 @@ export function ViewerMap({data,epsg,affine,background,baseOpacity,opacity,color
    attribution:background==='ign'?'Orthophotographie © IGN':'© OpenStreetMap contributors'}).addTo(current.map)
  },[prepared,background])
  useEffect(()=>{api.current?.layer?.setOpacity(baseOpacity);api.current?.draw()},[prepared,background,baseOpacity,opacity,color,hidden,clip])
+ useEffect(()=>{if(recenter)api.current?.fit()},[recenter])
  if(!prepared)return <p className="viewer-alert" role="status">Pour contrôler le calage sur la carte, indique un SCR pris en charge{data.kind==='raster'?' et une transformation de calage (GeoTIFF ou fichier de calage)':''}.</p>
- return <div className="viewer-map-stage"><div ref={host} className="viewer-map" aria-label="Carte de contrôle du calage"/><canvas ref={canvas} aria-hidden="true"/></div>
+ return <div className="viewer-map-stage"><div ref={host} className="viewer-map" aria-label="Carte de contrôle du calage"/></div>
 }
 function triangle(ctx:CanvasRenderingContext2D,image:HTMLCanvasElement,a:Pixel,b:Pixel,c:Pixel,sx:number,sy:number,dx:number,dy:number,reverse:boolean){
  const sign=reverse?-1:1,ux=(b[0]-a[0])/(sign*dx),uy=(b[1]-a[1])/(sign*dx),vx=(c[0]-a[0])/(sign*dy),vy=(c[1]-a[1])/(sign*dy)
