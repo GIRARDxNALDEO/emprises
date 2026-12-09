@@ -1,32 +1,21 @@
+import {viewerProjection} from '../lib/viewerProjection'
 import {useEffect,useMemo,useRef} from 'react'
 import L from 'leaflet'
-import proj4 from 'proj4'
 import 'leaflet/dist/leaflet.css'
+import {inCuts,prepareCuts} from '../lib/viewerCuts'
 import {colorForClass,inBox} from '../lib/viewerGeometry'
-import type {RasterGeo,ViewerBounds,ViewerColor,ViewerData} from '../lib/viewerTypes'
+import type {RasterGeo,ViewerBounds,ViewerColor,ViewerCut,ViewerData} from '../lib/viewerTypes'
 
 const osm='https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
 const ign='https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/jpeg'
 export type ViewerBackground='plan'|'ign'|'none'
-export function viewerProjection(epsg:number|null){
- if(!epsg)return null
- const common=epsg===4326||epsg===4171||epsg===9782||epsg===4258?'+proj=longlat +ellps=GRS80 +no_defs':
-  epsg===2154||epsg===9794?'+proj=lcc +lat_1=44 +lat_2=49 +lat_0=46.5 +lon_0=3 +x_0=700000 +y_0=6600000 +ellps=GRS80 +units=m +no_defs':null
- const cc=epsg>=3942&&epsg<=3950?epsg-3900:epsg>=9842&&epsg<=9850?epsg-9800:null
- const utmNorth=epsg>=32601&&epsg<=32660,utmSouth=epsg>=32701&&epsg<=32760
- try{
-  const crs=common??(cc?'+proj=lcc +lat_1='+(cc-.75)+' +lat_2='+(cc+.75)+' +lat_0='+cc+' +lon_0=3 +x_0=1700000 +y_0='+((cc-41)*1000000+200000)+' +ellps=GRS80 +units=m +no_defs':
-   utmNorth||utmSouth?'+proj=utm +zone='+(epsg%100)+(utmSouth?' +south':'')+' +datum=WGS84 +units=m +no_defs':'EPSG:'+epsg)
-  return proj4(crs,'EPSG:4326')
- }catch{return null}
-}
 
 type Props={data:ViewerData;epsg:number|null;affine:RasterGeo['affine']|null;background:ViewerBackground;baseOpacity:number;opacity:number;
- recenter:number;color:ViewerColor;hidden:ReadonlySet<number>;clip:ViewerBounds|null}
+ recenter:number;color:ViewerColor;hidden:ReadonlySet<number>;clip:ViewerBounds|null;cuts:ViewerCut[]}
 type Pixel=[number,number]
 type MapPoint={position:Pixel;index:number}
 function altitudeColor(t:number){return 'hsl('+Math.round(230*(1-Math.max(0,Math.min(1,t))))+' 92% 63%)'}
-export function ViewerMap({data,epsg,affine,background,baseOpacity,opacity,color,hidden,clip,recenter}:Props){
+export function ViewerMap({data,epsg,affine,background,baseOpacity,opacity,color,hidden,clip,cuts,recenter}:Props){
  const host=useRef<HTMLDivElement>(null)
  const api=useRef<{map:L.Map;layer:L.TileLayer|null;draw:()=>void;fit:()=>void}|null>(null)
  const transform=useMemo(()=>viewerProjection(epsg),[epsg])
@@ -65,8 +54,9 @@ export function ViewerMap({data,epsg,affine,background,baseOpacity,opacity,color
   g.setTransform(1,0,0,-1,0,image.height);g.drawImage(data.image,0,0)
   return {points,grid,image}
  },[data,affine,transform])
- const live=useRef({opacity,color,hidden,clip})
- live.current={opacity,color,hidden,clip}
+ const preparedCuts=useMemo(()=>prepareCuts(cuts),[cuts])
+ const live=useRef({opacity,color,hidden,clip,preparedCuts})
+ live.current={opacity,color,hidden,clip,preparedCuts}
  useEffect(()=>{
   if(!host.current||!prepared)return
   const element=host.current
@@ -89,16 +79,17 @@ export function ViewerMap({data,epsg,affine,background,baseOpacity,opacity,color
     layerCanvas.style.width=size.x+'px';layerCanvas.style.height=size.y+'px'
     layerCanvas.width=size.x*dpr;layerCanvas.height=size.y*dpr
     ctx.setTransform(dpr,0,0,dpr,0,0)
+    layerCanvas.style.opacity=String(live.current.opacity)
     const scale=map.options.crs!.scale(map.getZoom())/map.options.crs!.scale(0)
     const topLeft=map.containerPointToLayerPoint(L.point(0,0))
     L.DomUtil.setPosition(layerCanvas,topLeft)
     const origin=map.getPixelOrigin().add(topLeft)
     const toScreen=([x,y]:Pixel):Pixel=>[x*scale-origin.x,y*scale-origin.y]
     if(data.kind==='cloud'){
-     ctx.globalAlpha=live.current.opacity
+     ctx.globalAlpha=1
      const span=Math.max(.001,data.bounds.max[2]-data.bounds.min[2])
      for(const {position,index:i} of prepared!.points){
-      if(live.current.hidden.has(data.classes[i])||!inBox(data.positions[i*3],data.positions[i*3+1],data.positions[i*3+2],live.current.clip))continue
+      if(live.current.hidden.has(data.classes[i])||!inBox(data.positions[i*3],data.positions[i*3+1],data.positions[i*3+2],live.current.clip)||!inCuts(data.positions[i*3],data.positions[i*3+1],data.positions[i*3+2],live.current.preparedCuts))continue
       const x=position[0]*scale-origin.x,y=position[1]*scale-origin.y
       if(x<0||y<0||x>size.x||y>size.y)continue
       const intensity=Math.round(data.intensity[i]/257)
@@ -110,7 +101,7 @@ export function ViewerMap({data,epsg,affine,background,baseOpacity,opacity,color
     }else if(prepared!.grid&&prepared!.image){
      const grid=prepared!.grid,image=prepared!.image,n=grid.length-1,dx=image.width/n,dy=image.height/n
      const p=grid.map(row=>row.map(toScreen))
-     ctx.globalAlpha=live.current.opacity
+     ctx.globalAlpha=1
      for(let j=0;j<n;j++)for(let i=0;i<n;i++){
       const a=p[j][i],b=p[j][i+1],c=p[j+1][i],d=p[j+1][i+1]
       triangle(ctx,image,a,b,c,i*dx,j*dy,dx,dy,false)
@@ -132,7 +123,7 @@ export function ViewerMap({data,epsg,affine,background,baseOpacity,opacity,color
   current.layer=background==='none'?null:L.tileLayer(background==='ign'?ign:osm,{maxZoom:24,maxNativeZoom:19,
    attribution:background==='ign'?'Orthophotographie © IGN':'© OpenStreetMap contributors'}).addTo(current.map)
  },[prepared,background])
- useEffect(()=>{api.current?.layer?.setOpacity(baseOpacity);api.current?.draw()},[prepared,background,baseOpacity,opacity,color,hidden,clip])
+ useEffect(()=>{api.current?.layer?.setOpacity(baseOpacity);api.current?.draw()},[prepared,background,baseOpacity,opacity,color,hidden,clip,preparedCuts])
  useEffect(()=>{if(recenter)api.current?.fit()},[recenter])
  if(!prepared)return <p className="viewer-alert" role="status">Pour contrôler le calage sur la carte, indique un SCR pris en charge{data.kind==='raster'?' et une transformation de calage (GeoTIFF ou fichier de calage)':''}.</p>
  return <div className="viewer-map-stage"><div ref={host} className="viewer-map" aria-label="Carte de contrôle du calage"/></div>

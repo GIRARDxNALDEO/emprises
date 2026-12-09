@@ -70,7 +70,43 @@ function verticalColumns(cloud:CloudData,anchor:ViewerPoint,radius:number,hidden
 }
 
 // Detect a line through local vertical columns, avoiding flat ground in the fit.
-export function facadeDirection(cloud:CloudData,anchor:ViewerPoint,radius:number,hidden:ReadonlySet<number>,box:ViewerBounds|null){
+export function sampledFacade(cloud:CloudData,anchor:ViewerPoint,radius:number,hidden:ReadonlySet<number>,box:ViewerBounds|null){
+ const samples:ViewerPoint[]=[]
+ const [ax,ay,az]=anchor
+ const stride=Math.max(1,Math.floor(cloud.positions.length/(3*1_200_000)))*3
+ const rad2=radius*radius
+ for(let i=0;i<cloud.positions.length;i+=stride){
+  const x=cloud.positions[i],y=cloud.positions[i+1],z=cloud.positions[i+2]
+  if((x-ax)**2+(y-ay)**2>rad2||Math.abs(z-az)>radius||hidden.has(cloud.classes[i/3])||!inBox(x,y,z,box))continue
+  samples.push([x-ax,y-ay,z-az])
+ }
+ if(samples.length<10)return null
+ const nth=Math.max(1,Math.ceil(samples.length/4500)),bin=radius*.038
+ let best:{angle:number;score:number}|null=null
+ for(let degree=0;degree<180;degree+=3){
+  const angle=degree*Math.PI/180,u=Math.cos(angle),v=Math.sin(angle)
+  const bands=new Map<number,{count:number;span:number;zmin:number;zmax:number;amin:number;amax:number;covered:Set<number>}>()
+  for(let i=0;i<samples.length;i+=nth){
+   const [x,y,z]=samples[i],normal=y*u-x*v
+   if(Math.abs(normal)>bin*3)continue
+   const key=Math.round(normal/bin),along=x*u+y*v
+   const row=bands.get(key)??{count:0,span:0,zmin:z,zmax:z,amin:along,amax:along,covered:new Set<number>()}
+   row.count++;row.zmin=Math.min(row.zmin,z);row.zmax=Math.max(row.zmax,z)
+   row.amin=Math.min(row.amin,along);row.amax=Math.max(row.amax,along)
+   row.covered.add(Math.floor(z/bin)*128+Math.floor(along/bin))
+   bands.set(key,row)
+  }
+  for(const band of bands.values()){
+   const horizontal=band.amax-band.amin,vertical=band.zmax-band.zmin
+   if(band.count<8||band.covered.size<8||horizontal<radius*.27||vertical<radius*.17)continue
+   const score=band.count*Math.sqrt(horizontal*vertical)*Math.min(1,band.covered.size/16)
+   if(!best||score>best.score)best={angle:degree,score}
+  }
+ }
+ return best?.angle??null
+}
+
+function columnFacadeDirection(cloud:CloudData,anchor:ViewerPoint,radius:number,hidden:ReadonlySet<number>,box:ViewerBounds|null){
  const [ax,ay]=anchor,grid=radius/18
  const pts=verticalColumns(cloud,anchor,radius,hidden,box)
  if(pts.length<4)return null
@@ -89,6 +125,10 @@ export function facadeDirection(cloud:CloudData,anchor:ViewerPoint,radius:number
  const refined=fit(along)
  if(refined.ratio>.18||Math.abs((ay-refined.my)*Math.cos(refined.angle)-(ax-refined.mx)*Math.sin(refined.angle))>grid*2.7)return null
  return (refined.angle*180/Math.PI+180)%180
+}
+
+export function facadeDirection(cloud:CloudData,anchor:ViewerPoint,radius:number,hidden:ReadonlySet<number>,box:ViewerBounds|null){
+ return columnFacadeDirection(cloud,anchor,radius,hidden,box)??sampledFacade(cloud,anchor,radius,hidden,box)
 }
 
 export function alignedSection(anchor:ViewerPoint,degrees:number,length:number,offset:number):[ViewerPoint,ViewerPoint]{

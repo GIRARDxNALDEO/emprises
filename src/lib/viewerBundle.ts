@@ -1,3 +1,4 @@
+import {readCuts} from './viewerCuts'
 import {rasterDefaults,type RasterSettings} from './viewerRaster'
 import type {ViewerProject} from './viewerStorage'
 import type {ViewerDrawing,ViewerPoint} from './viewerTypes'
@@ -54,7 +55,8 @@ function readDrawings(o:unknown):ViewerDrawing[]{
   if(!d||typeof d.id!=='string'||typeof d.layer!=='string'||typeof d.label!=='string'||!['point','line','polygon'].includes(d.kind)||
    !Array.isArray(d.vertices)||d.vertices.length<(d.kind==='point'?1:d.kind==='line'?2:3)||d.vertices.length>500||!d.vertices.every(isPoint))
    throw Error('Géométrie de dessin invalide.')
-  return d
+  return {...d,matricule:typeof d.matricule==='string'?d.matricule:undefined,code:typeof d.code==='string'?d.code:undefined,
+   vertexMatricules:Array.isArray(d.vertexMatricules)&&d.vertexMatricules.length===d.vertices.length&&d.vertexMatricules.every(n=>typeof n==='string')?d.vertexMatricules:undefined}
  })
 }
 function readRaster(o:unknown):RasterSettings{
@@ -96,6 +98,7 @@ export async function openViewerProject(file:File,password:string):Promise<{sour
  }
  const source=extract(manifest.source),project:ViewerProject={
   drawings:readDrawings(manifest.project.drawings),raster:readRaster(manifest.project.raster),
+  cuts:readCuts(manifest.project.cuts),topoProjectId:typeof manifest.project.topoProjectId==='string'?manifest.project.topoProjectId:undefined,
   cloudEpsg:typeof manifest.project.cloudEpsg==='string'?manifest.project.cloudEpsg:'',
   panos:manifest.photos.map(p=>{
    if(!isRecording(p)||typeof p.id!=='string'||!isPoint(p.position)||p.size>12*1024*1024)throw Error('Panoramique invalide.')

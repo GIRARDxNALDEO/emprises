@@ -1125,3 +1125,24 @@ input::placeholder,textarea::placeholder{color:#648b9a}
  .viewer-drawer-tabs button{font-size:0;min-width:0;gap:5px}
  .viewer-drawer-tabs button svg{width:18px;height:18px;flex:none}
 }
+.viewer-scene-widgets,.viewer-scene-widgets>div{position:absolute;inset:0;pointer-events:none}
+.viewer-scene-widgets{z-index:5}
+.viewer-point-label,.viewer-cut-handle,.viewer-snap-halo{position:absolute;transform:translate(-50%,-50%)}
+.viewer-point-label{padding:2px 6px;border:1px solid #d6be73;border-radius:4px;background:#1a2228;color:#ffe18a;white-space:nowrap;font-size:11px;font-weight:700;transform:translate(8px,-135%);box-shadow:0 2px 6px #0008}
+.viewer-cut-handle{pointer-events:auto;min-width:30px;min-height:28px;padding:3px 4px;justify-content:center;cursor:grab;touch-action:none;border:1px solid #e5d3ff;border-radius:5px;background:#3d2c61;color:#fff;font-size:10px;font-weight:800}
+.viewer-cut-handle:active{cursor:grabbing}
+.viewer-scene-widgets [hidden],.viewer-snap-halo[hidden]{display:none}
+.viewer-snap-halo{width:24px;height:24px;pointer-events:none;border:2px solid #ffbc73;border-radius:50%;box-shadow:0 0 0 1px #17242c,inset 0 0 0 1px #17242c;z-index:6}
+.viewer-snap-halo.surface{border-color:#95ffaf}
+.viewer-raster-canvas{background:repeating-conic-gradient(#2b404a 0 25%,#21343d 0 50%) 0 0/24px 24px!important}
+.viewer-cut-list{display:grid;gap:4px}
+.viewer-cut-list>div{display:flex;align-items:center;gap:5px}
+.viewer-cut-list button{flex:1;justify-content:flex-start;overflow-wrap:anywhere;min-width:0}
+.viewer-cut-list i{height:13px;width:13px;border-radius:3px;flex:none}
+.viewer-cut-numbers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.viewer-cut-numbers strong{grid-column:1/-1;font-size:.8rem}
+.viewer-cut-numbers input{min-width:0;padding:4px;font-size:.76rem}
+.viewer-crs{grid-column:1/-1;display:grid;gap:7px}
+.viewer-crs-results{max-height:180px;overflow:auto;display:grid;gap:3px}
+.viewer-crs-results button{text-align:left;justify-content:flex-start}
+@media(min-width:701px){.viewer-drawer-tabs button{min-width:112px}}

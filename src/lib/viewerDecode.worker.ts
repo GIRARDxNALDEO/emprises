@@ -17,14 +17,18 @@ async function cloud(file:File,max:number):Promise<CloudData>{
  const indexed=compressed&&hdr.vlrCount>0&&signature==='copc'
  if(compressed&&!indexed&&(file.size>220*1024*1024||count>25_000_000))throw Error('Ce LAZ monolithique dépasse la capacité de prévisualisation. Utilise un extrait ou un fichier COPC.')
  const step=Math.ceil(count/max),sample=indexed?Math.min(max,count):Math.ceil(count/step)
- const positions=new Float32Array(sample*3)
+ const positions=new Float32Array(sample*3),integers=new Int32Array(sample*3)
  const colors=rgbOffsets[format]!==undefined?new Uint8Array(sample*3):null
  const classes=new Uint8Array(sample),intensity=new Uint16Array(sample)
  const origin=hdr.min.map((n,i)=>n/2+hdr.max[i]/2) as CloudData['origin']
  const scaled=hdr.offset.map((n,i)=>n-origin[i])
  let written=0
  function write(data:DataView,pos:number){
-  for(let axis=0;axis<3;axis++)positions[written*3+axis]=data.getInt32(pos+axis*4,true)*hdr.scale[axis]+scaled[axis]
+  for(let axis=0;axis<3;axis++){
+   const index=written*3+axis,raw=data.getInt32(pos+axis*4,true)
+   integers[index]=raw
+   positions[index]=raw*hdr.scale[axis]+scaled[axis]
+  }
   if(colors){
    const color=rgbOffsets[format]
    for(let axis=0;axis<3;axis++){
@@ -112,7 +116,7 @@ async function cloud(file:File,max:number):Promise<CloudData>{
  }
  return {kind:'cloud',positions:positions.subarray(0,written*3),colors:colors?.some(n=>n>0)?colors.subarray(0,written*3):null,
   classes:classes.subarray(0,written),intensity:intensity.subarray(0,written),origin,
-  bounds:{min:hdr.min,max:hdr.max},total:count,...await cloudReference(file,hdr)}
+  grid:{integers:integers.subarray(0,written*3),scale:hdr.scale,offset:hdr.offset},bounds:{min:hdr.min,max:hdr.max},total:count,...await cloudReference(file,hdr)}
 }
 async function lazDecoder(){
  const [{default:create},{default:wasm}]=await Promise.all([
@@ -124,7 +128,9 @@ async function cloudReference(file:File,hdr:ReturnType<typeof Las.Header.parse>)
  let unit:ViewerUnit='u.',epsg:number|null=null
  const decode=new TextDecoder()
  function readWkt(wkt:string){
-  const start=wkt.search(/\b(?:PROJCRS|PROJCS|PROJECTEDCRS)\s*\[/i)
+  const projected=wkt.search(/\b(?:PROJCRS|PROJCS|PROJECTEDCRS)\s*\[/i)
+  const geographic=wkt.search(/^\s*(?:GEOGCS|GEOGCRS|GEOGRAPHICCRS)\s*\[/i)
+  const start=projected>=0?projected:geographic
   if(start>=0){
    let end=start,level=0,quoted=false
    for(;end<wkt.length;end++){
@@ -137,6 +143,7 @@ async function cloudReference(file:File,hdr:ReturnType<typeof Las.Header.parse>)
    const outer=wkt.slice(start,end).trim()
    const code=outer.match(/(?:AUTHORITY|ID)\s*\[\s*"EPSG"\s*,\s*"?(\d+)"?[^\]]*\]\s*\]\s*$/i)
    if(code)epsg=Number(code[1])
+   if(projected<0)return
    const units=[...outer.matchAll(/(?:LENGTHUNIT|UNIT)\s*\[\s*"[^"]+"\s*,\s*([0-9.]+)/gi)]
    const factor=Number(units.at(-1)?.[1])
    if(factor===1)unit='m'
@@ -153,12 +160,16 @@ async function cloudReference(file:File,hdr:ReturnType<typeof Las.Header.parse>)
    at+=54
    if(at+len>reader.byteLength)break
    if(vendor==='LASF_Projection'&&id===34735){
+    let projectedCode:number|null=null,geographicCode:number|null=null,model:number|null=null
     for(let k=at+8;k+8<=at+len;k+=8){
      if(reader.getUint16(k+2,true)!==0)continue
      const key=reader.getUint16(k,true),value=reader.getUint16(k+6,true)
+     if(key===1024)model=value
      if(key===3076)unit=value===9001?'m':value===9002||value===9003?'ft':'u.'
-     if(key===3072&&value>0&&value!==32767)epsg=value
+     if(key===3072&&value>0&&value!==32767)projectedCode=value
+     if(key===2048&&value>0&&value!==32767)geographicCode=value
     }
+    epsg=projectedCode??(model===2?geographicCode:null)??epsg
    }
    if(vendor==='LASF_Projection'&&id===2112)readWkt(decode.decode(new Uint8Array(reader.buffer,at,len)).replace(/\0.*$/,''))
    at+=len
@@ -182,8 +193,10 @@ async function ortho(file:File,limit:number):Promise<RasterData>{
  const tiff=await fromBlob(file),image=await tiff.getImage()
  const sourceWidth=image.getWidth(),sourceHeight=image.getHeight()
  let preview=image
+ const masks:typeof image[]=[]
  for(let i=1,n=Math.min(await tiff.getImageCount(),32);i<n;i++){
   const candidate=await tiff.getImage(i),w=candidate.getWidth(),h=candidate.getHeight()
+  if((Number(await candidate.fileDirectory.getValue('NewSubfileType'))&4)!==0){masks.push(candidate);continue}
   if(Math.abs(w/h-sourceWidth/sourceHeight)<.02&&Math.max(w,h)>=limit&&Math.max(w,h)<Math.max(preview.getWidth(),preview.getHeight()))preview=candidate
  }
  if(preview.getWidth()*preview.getHeight()>(limit<=2048?36_000_000:80_000_000))throw Error('Cette orthophoto nécessite des pyramides internes ou un extrait pour être affichée ici.')
@@ -214,11 +227,32 @@ async function ortho(file:File,limit:number):Promise<RasterData>{
   geo={affine,epsg:Number.isInteger(epsg)&&epsg>0&&epsg!==32767?epsg:null,native}
  }
  progress('Préparation de l’orthophoto…')
- const rgb=await preview.readRGB({width,height,interleave:true})
- if(rgb.length!==width*height*3&&rgb.length!==width*height*4)throw Error('Bandes couleur non prises en charge pour cette orthophoto.')
- const buffer=new Uint8ClampedArray(width*height*4),bands=rgb.length/(width*height)
- for(let i=0;i<width*height;i++){
-  buffer[i*4]=rgb[i*bands];buffer[i*4+1]=rgb[i*bands+1];buffer[i*4+2]=rgb[i*bands+2];buffer[i*4+3]=bands===4?rgb[i*bands+3]:255
+ const rgb=await preview.readRGB({width,height,interleave:true,enableAlpha:true})
+ const pixels=width*height,bands=rgb.length/pixels
+ if(bands<3||!Number.isInteger(bands))throw Error('Bandes couleur non prises en charge pour cette orthophoto.')
+ const maskImage=masks.find(candidate=>candidate.getWidth()===preview.getWidth()&&candidate.getHeight()===preview.getHeight())
+  ??masks.find(candidate=>candidate.getWidth()*candidate.getHeight()<=(limit<=2048?36_000_000:80_000_000))
+ const mask=maskImage?await maskImage.readRasters({width,height,samples:[0],interleave:true}):null
+ const nodata=preview.getGDALNoData()??image.getGDALNoData()
+ const pi=Number(await preview.fileDirectory.getValue('PhotometricInterpretation'))
+ const extra=await preview.fileDirectory.getValue('ExtraSamples')
+ const alphaSample=Array.isArray(extra)||ArrayBuffer.isView(extra)?Array.from(extra as ArrayLike<number>).findIndex(v=>v===1||v===2):-1
+ const alphaBand=pi===2&&alphaSample>=0&&3+alphaSample<bands?3+alphaSample:-1
+ const bits=await preview.fileDirectory.getValue('BitsPerSample') as ArrayLike<number>|undefined
+ const isRgb=pi===2,associated=alphaBand>=0&&Number((extra as ArrayLike<number>)[alphaSample])===1
+ const gray=pi===0||pi===1
+ const grayAlpha=gray&&alphaSample>=0?await preview.readRasters({width,height,samples:[1+alphaSample],interleave:true}):null
+ const rawGray=nodata!==null&&gray?await preview.readRasters({width,height,samples:[0],interleave:true}):null
+ const buffer=new Uint8ClampedArray(pixels*4)
+ const normalize=(raw:number,band:number)=>raw*255/(2**(isRgb?(bits?.[band]??8):8)-1)
+ const same=(value:number)=>Object.is(value,nodata)||value===nodata
+ for(let i=0;i<pixels;i++){
+  const offset=i*bands,alpha=alphaBand>=0?normalize(rgb[offset+alphaBand],alphaBand):grayAlpha?grayAlpha[i]*255/(2**(bits?.[1+alphaSample]??8)-1):255
+  const invisible=(mask&&mask[i]===0)||(nodata!==null&&(rawGray?same(rawGray[i]):isRgb&&same(rgb[offset])&&same(rgb[offset+1])&&same(rgb[offset+2])))
+  if(invisible||alpha<=0)continue
+  const unpremultiply=associated?255/alpha:1
+  for(let c=0;c<3;c++)buffer[i*4+c]=normalize(rgb[offset+c],c)*unpremultiply
+  buffer[i*4+3]=alpha
  }
  return {kind:'raster',image:await createImageBitmap(new ImageData(buffer,width,height),{imageOrientation:'flipY'}),width:sourceWidth,height:sourceHeight,sourceWidth,sourceHeight,unit:'px',geo}
 }
@@ -238,7 +272,7 @@ async function load(file:File,max:number,limit:number):Promise<ViewerData>{
 self.onmessage=({data}:{data:{file:File;max:number;limit:number}})=>{
  void load(data.file,data.max,data.limit).then(result=>{
   if(result.kind==='cloud'){
-   const transfer:Transferable[]=[result.positions.buffer as ArrayBuffer,result.classes.buffer as ArrayBuffer,result.intensity.buffer as ArrayBuffer]
+   const transfer:Transferable[]=[result.positions.buffer as ArrayBuffer,result.grid.integers.buffer as ArrayBuffer,result.classes.buffer as ArrayBuffer,result.intensity.buffer as ArrayBuffer]
    if(result.colors)transfer.push(result.colors.buffer as ArrayBuffer)
    self.postMessage({data:result} satisfies ViewerWorkerMessage,{transfer})
   }else self.postMessage({data:result} satisfies ViewerWorkerMessage,{transfer:[result.image]})

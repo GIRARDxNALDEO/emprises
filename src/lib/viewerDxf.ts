@@ -20,6 +20,15 @@ export function drawingDxf(drawings:ViewerDrawing[], origin:ViewerPoint, unit:Vi
   const closed=item.kind==='polygon'
   if(item.kind==='point')writer.addPoint(...world[0],layer)
   else writer.addPolyline3D(vertices(world),{...layer,flags:PolylineFlags.Polyline3D|(closed?PolylineFlags.Closed:0)})
+  const numbering=item.vertexMatricules??(item.matricule?[item.matricule]:[])
+  if(item.kind==='point'||numbering.length){
+   const height=unit==='ft'?.65:.2
+   world.forEach(([x,y,z],i)=>{
+    if(numbering[i])writer.addText(point3d(x+height*.65,y+height*.28,z),height,numbering[i].replace(/[\r\n\\]/g,' '),options('MAT'))
+    writer.addText(point3d(x+height*.65,y-height*1.12,z),height,z.toFixed(3),options('ALTI'))
+    if(i===0&&item.code)writer.addText(point3d(x+height*.65,y-height*2.52,z),height,item.code.replace(/[\r\n\\]/g,' '),options('CODES'))
+   })
+  }
   if(closed){
    const faces=polygonMetrics(item.vertices)?.faces??[]
    if(faces.length){
@@ -58,5 +67,16 @@ export function profileDxf(entries:{distance:number;z:number}[],unit:ViewerUnit)
   writer.addLine(baseline,point3d(length+step,low-step,0),axis)
   writer.addLine(baseline,point3d(0,high+step,0),axis)
  }
+ return writer.stringify()
+}
+
+export function sectionDxf(points:Iterable<ViewerPoint>,unit:ViewerUnit,epsg:number|null){
+ const writer=new DxfWriter()
+ writer.setUnits(units(unit))
+ writer.setVariable('$PDMODE',{70:2})
+ writer.setVariable('$PDSIZE',{40:-1})
+ writer.addLayer('COUPE_POINTS',4,'Continuous')
+ if(epsg)writer.setVariable('$PROJECTNAME',{1:'EPSG:'+epsg})
+ for(const point of points)writer.addPoint(...point,{layerName:'COUPE_POINTS'})
  return writer.stringify()
 }

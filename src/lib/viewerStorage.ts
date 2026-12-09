@@ -1,8 +1,8 @@
 import type {RasterSettings} from './viewerRaster'
-import type {ViewerDrawing,ViewerPoint} from './viewerTypes'
+import type {ViewerCut,ViewerDrawing,ViewerPoint} from './viewerTypes'
 
 export type ViewerPano={id:string;file:File;position:ViewerPoint}
-export type ViewerProject={drawings:ViewerDrawing[];raster:RasterSettings;cloudEpsg:string;panos:ViewerPano[]}
+export type ViewerProject={drawings:ViewerDrawing[];raster:RasterSettings;cloudEpsg:string;panos:ViewerPano[];cuts?:ViewerCut[];topoProjectId?:string}
 export type ViewerItem={id:string;ownerId:string;name:string;size:number;openedAt:number}
 type CacheRow={item:ViewerItem;file:File;project?:ViewerProject}
 export interface ViewerStorage {

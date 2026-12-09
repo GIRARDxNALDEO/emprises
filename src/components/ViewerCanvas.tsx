@@ -4,36 +4,42 @@ import {Line2} from 'three/addons/lines/Line2.js'
 import {LineGeometry} from 'three/addons/lines/LineGeometry.js'
 import {LineMaterial} from 'three/addons/lines/LineMaterial.js'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
+import {viewerCloudPass} from '../lib/viewerCloudPass'
+import {inCuts,prepareCuts} from '../lib/viewerCuts'
+import {sceneOverlays} from '../lib/viewerSceneOverlays'
+import {snapFront,type SnapSample} from '../lib/viewerSnap'
 import {colorForClass,inBox,snapCorner} from '../lib/viewerGeometry'
-import type {CloudData,ViewerBounds,ViewerColor,ViewerData,ViewerDrawing,ViewerPoint} from '../lib/viewerTypes'
+import type {CloudData,ViewerBounds,ViewerColor,ViewerData,ViewerCut,ViewerDrawing,ViewerLabel,ViewerPoint,ViewerProjection} from '../lib/viewerTypes'
 export type {ViewerPoint} from '../lib/viewerTypes'
 
-type Display={color:ViewerColor;hidden:ReadonlySet<number>;clip:ViewerBounds|null;opacity:number}
-type Props={data:ViewerData;view:{kind:'plan'|'orbit';revision:number};picking:boolean;snapAngles:boolean;marks:ViewerPoint[];pointSize:number;
- display:Display;drawings:ViewerDrawing[];onPanorama:(id:string)=>void;onPick:(p:ViewerPoint)=>void;onError:(message:string)=>void}
-type Setup={frame:(kind:'plan'|'orbit')=>void;setMarks:(marks:ViewerPoint[],drawings:ViewerDrawing[])=>void;size:(n:number)=>void;
+type Display={color:ViewerColor;hidden:ReadonlySet<number>;clip:ViewerBounds|null;opacity:number;density:number;shading:number;shadeSpread:number;cuts:ViewerCut[];selectedCut:string}
+type Props={data:ViewerData;view:{kind:'plan'|'orbit';revision:number};projection:ViewerProjection;picking:boolean;snapAngles:boolean;marks:ViewerPoint[];pointSize:number;
+ display:Display;onResizeCut:(cut:ViewerCut)=>void;labels:ViewerLabel[];drawings:ViewerDrawing[];onPanorama:(id:string)=>void;onPick:(p:ViewerPoint)=>void;onError:(message:string)=>void}
+type Setup={frame:(kind:'plan'|'orbit',project:ViewerProjection)=>void;labels:(labels:ViewerLabel[])=>void;setMarks:(marks:ViewerPoint[],drawings:ViewerDrawing[])=>void;size:(n:number)=>void;
  display:(v:Display)=>void;picking:(v:boolean)=>void}
-export function ViewerCanvas({data,view,picking,snapAngles,marks,drawings,display,pointSize,onPanorama,onPick,onError}:Props){
+export function ViewerCanvas({data,view,projection,picking,snapAngles,marks,drawings,display,pointSize,labels,onResizeCut,onPanorama,onPick,onError}:Props){
  const host=useRef<HTMLDivElement>(null)
  const setup=useRef<Setup|null>(null)
- const live=useRef({onPick,onError,picking,snapAngles,onPanorama})
- live.current={onPick,onError,picking,snapAngles,onPanorama}
+ const live=useRef({onPick,onError,picking,snapAngles,onPanorama,onResizeCut})
+ live.current={onPick,onError,picking,snapAngles,onPanorama,onResizeCut}
 
  useEffect(()=>{
   if(!host.current)return
   let renderer:T.WebGLRenderer
-  try{renderer=new T.WebGLRenderer({antialias:false,powerPreference:'high-performance'})}
+  try{renderer=new T.WebGLRenderer({alpha:true,antialias:false,powerPreference:'high-performance'})}
   catch{live.current.onError('WebGL est indisponible sur ce navigateur.');return}
   const element=host.current
   const scene=new T.Scene()
-  scene.background=new T.Color('#081721')
-  const camera=new T.OrthographicCamera()
-  camera.up.set(0,0,1)
+  const ortho=new T.OrthographicCamera()
+  const perspective=new T.PerspectiveCamera(43)
+  ortho.up.set(0,0,1);perspective.up.set(0,0,1)
+  let camera:T.OrthographicCamera|T.PerspectiveCamera=ortho
+  renderer.autoClear=false
   renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.5))
   renderer.domElement.setAttribute('aria-label',data.kind==='cloud'?'Nuage de points 3D':'Orthophoto')
   renderer.domElement.style.touchAction='none'
   element.appendChild(renderer.domElement)
-  const controls=new OrbitControls(camera,renderer.domElement)
+  const controls=new OrbitControls<T.OrthographicCamera | T.PerspectiveCamera>(camera,renderer.domElement)
   controls.enableRotate=data.kind==='cloud'
   controls.touches={ONE:data.kind==='cloud'?T.TOUCH.ROTATE:T.TOUCH.PAN,TWO:T.TOUCH.DOLLY_PAN}
   controls.mouseButtons={LEFT:data.kind==='cloud'?T.MOUSE.ROTATE:T.MOUSE.PAN,MIDDLE:T.MOUSE.DOLLY,RIGHT:T.MOUSE.PAN}
@@ -56,10 +62,15 @@ export function ViewerCanvas({data,view,picking,snapAngles,marks,drawings,displa
    texture=new T.Texture(data.image)
    texture.colorSpace=T.SRGBColorSpace
    texture.needsUpdate=true
-   nearest=new T.Mesh(new T.PlaneGeometry(data.width,data.height),new T.MeshBasicMaterial({map:texture,side:T.DoubleSide}))
+   nearest=new T.Mesh(new T.PlaneGeometry(data.width,data.height),new T.MeshBasicMaterial({map:texture,side:T.DoubleSide,transparent:true,depthWrite:false}))
    radius=Math.max(.25,Math.hypot(data.width,data.height)/2)
   }
-  scene.add(nearest)
+  const pass=nearest instanceof T.Points?viewerCloudPass(nearest):null
+  if(!pass)scene.add(nearest)
+  const widgets=sceneOverlays(element,scene,()=>camera,cut=>live.current.onResizeCut(cut))
+  const halo=document.createElement('span')
+  halo.className='viewer-snap-halo';halo.hidden=true;element.appendChild(halo)
+  let filteredCuts=prepareCuts([])
   const guide=new T.Box3Helper(new T.Box3(),0x66e5e0)
   guide.visible=false
   scene.add(guide)
@@ -70,17 +81,33 @@ export function ViewerCanvas({data,view,picking,snapAngles,marks,drawings,displa
   const cursor=new T.Points(hintGeometry,hintMaterial)
   cursor.visible=false;cursor.frustumCulled=false;cursor.renderOrder=10
   scene.add(cursor)
-  const render=()=>renderer.render(scene,camera)
+  const render=()=>{
+   if(pass)pass.render(renderer,camera,scene)
+   else {renderer.setClearColor(0,0);renderer.clear();renderer.render(scene,camera)}
+   widgets.update()
+   if(cursor.visible){
+    const p=cursor.position.clone().project(camera)
+    halo.style.left=(p.x+1)*element.clientWidth/2+'px'
+    halo.style.top=(1-p.y)*element.clientHeight/2+'px'
+   }
+   halo.hidden=!cursor.visible
+  }
   function resize(){
    const w=Math.max(1,element.clientWidth),h=Math.max(1,element.clientHeight),aspect=w/h
    const half=radius*1.12/Math.min(1,aspect)
-   camera.left=-half*aspect;camera.right=half*aspect;camera.top=half;camera.bottom=-half
-   camera.updateProjectionMatrix();renderer.setSize(w,h);render()
+   ortho.left=-half*aspect;ortho.right=half*aspect;ortho.top=half;ortho.bottom=-half
+   perspective.aspect=aspect
+   camera.updateProjectionMatrix();renderer.setSize(w,h)
+   const size=renderer.getDrawingBufferSize(new T.Vector2())
+   pass?.resize(size.x,size.y)
+   render()
   }
-  function frame(kind:'plan'|'orbit'){
+  function frame(kind:'plan'|'orbit',projection:ViewerProjection){
+   camera=projection==='perspective'&&data.kind==='cloud'?perspective:ortho
+   controls.object=camera
    camera.zoom=1
-   camera.near=.00001;camera.far=radius*50+100
-   const d=radius*2.7
+   camera.near=camera===perspective?Math.max(.001,radius/3000):.00001;camera.far=radius*50+100
+   const d=radius*(camera===perspective?3.5:2.7)
    if(kind==='plan'||data.kind==='raster')camera.position.set(0,-d*.000001,d)
    else camera.position.set(d*.65,-d*.8,d*.55)
    controls.target.set(0,0,0);controls.update();resize()
@@ -116,7 +143,7 @@ export function ViewerCanvas({data,view,picking,snapAngles,marks,drawings,displa
    stroke(vertices,0xffd26e,true)
    render()
   }
-  setup.current={frame,setMarks,size:n=>{
+  setup.current={frame,setMarks,labels:widgets.setLabels,size:n=>{
    if(nearest instanceof T.Points)(nearest.material as T.PointsMaterial).size=n
    render()
   },picking:enabled=>{
@@ -128,26 +155,35 @@ export function ViewerCanvas({data,view,picking,snapAngles,marks,drawings,displa
    render()
   },display:next=>{
    const material=nearest.material as T.Material
-   material.opacity=next.opacity;material.transparent=next.opacity<1;material.depthWrite=next.opacity===1
+   if(pass)pass.settings(next.opacity,next.shading,next.shadeSpread)
+   else material.opacity=next.opacity
    const box=next.clip
+   if(!previous||next.cuts!==previous.cuts||next.selectedCut!==previous.selectedCut){
+    filteredCuts=prepareCuts(next.cuts)
+    widgets.setCuts(next.cuts,next.selectedCut)
+   }
    if(data.kind==='cloud'&&nearest instanceof T.Points){
     const geometry=nearest.geometry
     if(!previous||next.color!==previous.color)geometry.setAttribute('color',new T.BufferAttribute(cloudColors(data,next.color),3))
-    if(!previous||next.hidden!==previous.hidden||box!==previous.clip){
-     if(!box&&!next.hidden.size)geometry.setIndex(null)
+    if(!previous||next.hidden!==previous.hidden||box!==previous.clip||next.cuts!==previous.cuts||next.density!==previous.density){
+     if(!box&&!next.hidden.size&&!filteredCuts.length&&next.density>=1)geometry.setIndex(null)
      else{
       const indexes=new Uint32Array(data.positions.length/3)
       let count=0
-      for(let i=0;i<indexes.length;i++)if(!next.hidden.has(data.classes[i])&&inBox(data.positions[i*3],data.positions[i*3+1],data.positions[i*3+2],box))indexes[count++]=i
+      for(let i=0;i<indexes.length;i++){
+       if(next.density<1&&Math.floor(i*next.density)===Math.floor((i+1)*next.density))continue
+       const x=data.positions[i*3],y=data.positions[i*3+1],z=data.positions[i*3+2]
+       if(!next.hidden.has(data.classes[i])&&inBox(x,y,z,box)&&inCuts(x,y,z,filteredCuts))indexes[count++]=i
+      }
       geometry.setIndex(new T.BufferAttribute(indexes.subarray(0,count),1))
      }
     }
    }
    guide.visible=Boolean(box)
    if(box)guide.box.set(new T.Vector3(...box.min),new T.Vector3(...box.max))
-   cursor.visible=false;previous=next;render()
+   cursor.visible=false;cached=null;previous=next;render()
   }}
-  controls.addEventListener('change',render)
+  controls.addEventListener('change',()=>{cached=null;render()})
   const pointers=new Set<number>()
   let origin:{id:number;x:number;y:number}|null=null
   const canvas=renderer.domElement
@@ -157,22 +193,32 @@ export function ViewerCanvas({data,view,picking,snapAngles,marks,drawings,displa
    else origin=null
   }
   let hover:number|undefined
-  function find(x:number,y:number):{point:ViewerPoint;angle:boolean}|null{
+  let cached:{x:number;y:number;value:ReturnType<typeof find>}|null=null
+  function find(x:number,y:number):{point:ViewerPoint;angle:boolean;surface:boolean}|null{
    const bounds=canvas.getBoundingClientRect()
-   const tolerance=(camera.top-camera.bottom)/camera.zoom/Math.max(1,bounds.height)*8
+   const vertical=camera instanceof T.OrthographicCamera?(camera.top-camera.bottom)/camera.zoom:
+    2*camera.position.distanceTo(controls.target)*Math.tan(camera.fov*Math.PI/360)/camera.zoom
+   const tolerance=vertical/Math.max(1,bounds.height)*10
    hit.params.Points={threshold:tolerance}
    hit.setFromCamera(new T.Vector2((x-bounds.left)/bounds.width*2-1,1-(y-bounds.top)/bounds.height*2),camera)
-   let best:T.Intersection|undefined
-   for(const entry of hit.intersectObject(nearest))
-    if(!best||(entry.distanceToRay??0)<(best.distanceToRay??0))best=entry
-   if(!best)return null
-   if(data.kind==='cloud'&&best.index!==undefined){
-    const i=best.index*3
-    const point:ViewerPoint=[data.positions[i],data.positions[i+1],data.positions[i+2]]
-    const angle=live.current.snapAngles&&previous&&snapCorner(data,point,tolerance,previous.hidden,previous.clip)
-    return angle?{point:angle,angle:true}:{point,angle:false}
+   const hits=hit.intersectObject(nearest)
+   if(!hits.length)return null
+   if(data.kind==='raster')return {point:[hits[0].point.x,hits[0].point.y,0],angle:false,surface:false}
+   const projected=new T.Vector3(),samples:SnapSample[]=[]
+   for(const entry of hits){
+    if(entry.index===undefined)continue
+    const i=entry.index*3,point:ViewerPoint=[data.positions[i],data.positions[i+1],data.positions[i+2]]
+    projected.set(...point).project(camera)
+    const px=bounds.left+(projected.x+1)*bounds.width/2,py=bounds.top+(1-projected.y)*bounds.height/2
+    const pixels=Math.hypot(x-px,y-py)
+    if(pixels<=10)samples.push({point,depth:entry.distance,pixels})
+    if(samples.length>=160)break
    }
-   return {point:[best.point.x,best.point.y,0],angle:false}
+   const snap=snapFront(samples,tolerance,hit.ray)
+   if(!snap)return null
+   const corner=live.current.snapAngles&&previous&&snapCorner(data,snap.point,tolerance,previous.hidden,previous.clip)
+   if(corner&&inCuts(...corner,filteredCuts))return {point:corner,angle:true,surface:false}
+   return {...snap,angle:false}
   }
   function hideCursor(){
    window.clearTimeout(hover)
@@ -186,10 +232,12 @@ export function ViewerCanvas({data,view,picking,snapAngles,marks,drawings,displa
    hover=window.setTimeout(()=>{
     if(!live.current.picking)return
     const point=find(event.clientX,event.clientY)
+    cached={x:event.clientX,y:event.clientY,value:point}
     if(point){
-     hintMaterial.color.set(point.angle?0xffa245:0xffffff)
-     hintMaterial.size=point.angle?14:7
-     if(point.angle)element.dataset.snap='angle'
+     hintMaterial.color.set(point.angle?0xffa245:point.surface?0x75eea6:0xff9b54)
+     hintMaterial.size=point.angle?9:5
+     element.dataset.snap=point.angle?'angle':point.surface?'surface':'raw'
+     halo.classList.toggle('surface',point.surface)
      cursor.position.set(...point.point);cursor.visible=true;render()
     }
    },85)
@@ -208,7 +256,7 @@ export function ViewerCanvas({data,view,picking,snapAngles,marks,drawings,displa
     }
     return
    }
-   const point=find(event.clientX,event.clientY)
+   const point=cached&&Math.hypot(event.clientX-cached.x,event.clientY-cached.y)<=1?cached.value:find(event.clientX,event.clientY)
    if(point){if(point.angle)element.dataset.snap='angle';live.current.onPick(point.point)}
    else live.current.onError('Aucun point visible à cet endroit. Zoome ou vise un point du nuage.')
   }
@@ -219,23 +267,24 @@ export function ViewerCanvas({data,view,picking,snapAngles,marks,drawings,displa
   canvas.addEventListener('pointercancel',cancel)
   canvas.addEventListener('pointerleave',hideCursor)
   const observer=new ResizeObserver(resize);observer.observe(element)
-  frame(data.kind==='cloud'?'orbit':'plan')
+  frame(data.kind==='cloud'?'orbit':'plan','orthographic')
   return ()=>{
    setup.current=null;observer.disconnect();controls.dispose();clearMarks()
    canvas.removeEventListener('pointerdown',down);canvas.removeEventListener('pointermove',move)
    canvas.removeEventListener('pointerup',end);canvas.removeEventListener('pointercancel',cancel)
    canvas.removeEventListener('pointerleave',hideCursor);window.clearTimeout(hover)
-   hintGeometry.dispose();hintMaterial.dispose();guide.dispose()
+   hintGeometry.dispose();hintMaterial.dispose();guide.dispose();widgets.dispose();halo.remove();pass?.dispose()
    nearest.geometry.dispose();(nearest.material as T.Material).dispose();texture?.dispose()
    renderer.dispose();renderer.forceContextLoss();canvas.remove()
   }
  },[data])
- useEffect(()=>{setup.current?.frame(view.kind)},[data,view])
+ useEffect(()=>{setup.current?.frame(view.kind,projection)},[data,view,projection])
  useEffect(()=>{setup.current?.setMarks(marks,drawings)},[data,marks,drawings])
  useEffect(()=>{setup.current?.display(display)},[data,display])
  useEffect(()=>{setup.current?.picking(picking)},[data,picking])
+ useEffect(()=>{setup.current?.labels(labels)},[data,labels])
  useEffect(()=>{setup.current?.size(pointSize)},[data,pointSize])
- return <div ref={host} className={'viewer-canvas'+(picking?' viewer-picking':'')}/>
+ return <div ref={host} className={'viewer-canvas'+(picking?' viewer-picking':'')+(data.kind==='raster'?' viewer-raster-canvas':'')}/>
 }
 
 function cloudColors(data:CloudData,mode:ViewerColor){
