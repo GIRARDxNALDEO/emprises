@@ -1,3 +1,4 @@
+import {TopoPhotoPanel} from './TopoPhotoPanel'
 import {TopoNetworkNote} from './TopoNetworkNote'
 import {TopoMeasureDetails} from './TopoMeasureDetails'
 import {TopoActivity} from './TopoActivity'
@@ -18,7 +19,7 @@ import {useTopoQualityDisplay} from './useTopoQualityDisplay'
 import {parseAntennaHeight,pointHeights,projectDefaults,qualityFix,reduceObservations} from '../lib/topoMeasurement'
 import type {StakeTarget} from '../lib/topoLayers'
 import {csvStake,stakeDelta,type StakeCheck} from '../lib/topoStake'
-import {downloadTopoPhoto,makePhoto,photoArchive,photoCaption,uploadTopoPhoto,type PhotoDraft,type TopoPhoto} from '../lib/topoPhoto'
+import {makePhoto,photoArchive,uploadTopoPhoto,type PhotoDraft,type TopoPhoto} from '../lib/topoPhoto'
 import {type GnssFix,localGpsFix,qualityLabel} from '../lib/topoNmea'
 import {connectReceiver,isReceiverTransport,type Receiver} from '../lib/topoReceiver'
 import {TopoReceiverForm} from './TopoReceiverForm'
@@ -73,7 +74,11 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
  const [photoDrafts,setPhotoDrafts]=useState<PhotoDraft[]>([])
  const [photoSync,setPhotoSync]=useState(false)
  const [photoError,setPhotoError]=useState('')
- const [photoUrl,setPhotoUrl]=useState('')
+ const [photoFocus,setPhotoFocus]=useState<TopoPhoto|null>(null)
+ const [nearbyPhotos,setNearbyPhotos]=useState<string[]>()
+ const [exportingPhotos,setExportingPhotos]=useState(false)
+ const photoUpload=useRef(false)
+ const photoLink=useRef<TopoPoint|null>(null)
  const [progress,setProgress]=useState<{count:number;total:number}|null>(null)
  const acquisition=useRef<{onFix:(fix:GnssFix)=>void;cancel:()=>void}|null>(null)
  const lastFixRef=useRef<GnssFix|null>(null)
@@ -154,8 +159,13 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
  const antennaHeight=parseAntennaHeight(antennaInput)??NaN
  const validHeight=Number.isFinite(antennaHeight)
  const overlayLayers=useMemo(()=>projectData.layers.filter(l=>!hidden[l.id]),[projectData.layers,hidden])
- const photos=useMemo(()=>[...new Map([...projectData.photos,...photoDrafts.filter(d=>d.row.affaire_id===affaireId).map(d=>d.row)].map(p=>[p.id,p])).values()],
- [projectData.photos,photoDrafts,affaireId])
+ const projectPhotoDrafts=useMemo(()=>photoDrafts.filter(d=>d.row.affaire_id===affaireId),[photoDrafts,affaireId])
+ const photos=useMemo(()=>{
+  const byId=new Map(projectPhotoDrafts.map(d=>[d.row.id,d.row]))
+  for(const photo of projectData.photos)byId.set(photo.id,photo)
+  return [...byId.values()].sort((a,b)=>b.captured_at.localeCompare(a.captured_at))
+ },[projectData.photos,projectPhotoDrafts])
+ const selectedPhoto=photos.find(photo=>photo.id===photoSelected?.id)??null
  const photoMap=useMemo(()=>hidden.photos?[]:photos,[photos,hidden.photos])
  const target=targets.find(item=>item.id===targetId)??null
  const groupKey='group:'+userId+':'+affaireId
@@ -680,62 +690,57 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
   setPhotoDrafts((await pendingPhotos()).filter(d=>d.row.operator_id===userId))
  },[userId])
  useEffect(()=>{void refreshPhotos().catch(e=>setPhotoError(String(e)))},[refreshPhotos])
- useEffect(()=>{
-  let alive=true
-  let url=''
-  setPhotoUrl('')
-  if(photoSelected){
-   const draft=photoDrafts.find(d=>d.row.id===photoSelected.id)
-   void (draft?Promise.resolve(draft.file):downloadTopoPhoto(photoSelected)).then(blob=>{
-    if(alive){url=URL.createObjectURL(blob);setPhotoUrl(url)}
-   }).catch(e=>{if(alive)setPhotoError(String(e))})
-  }
-  return()=>{alive=false;if(url)URL.revokeObjectURL(url)}
- },[photoSelected,photoDrafts])
- async function takePhoto(file:File){
-  if(!active?.configured||!captureProject||!beginSave(true))return
+ useEffect(()=>{setPhotoError('');setPhotoSelected(null);setPhotoFocus(null);setNearbyPhotos(undefined)},[affaireId])
+ async function takePhoto(file:File,point:TopoPoint|null){
+  if(!canTakePhoto||!beginSave(true))return
+  setPhotoError('')
   try{
    const fix=lastFixRef.current
+   const photoHeading=heading
    const location=fix&&Date.now()-Date.parse(fix.captured_at)<12000?fix:
     await new Promise<GnssFix|null>(resolve=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>resolve(localGpsFix(p)),()=>resolve(null),{enableHighAccuracy:true,timeout:6500,maximumAge:2000}):resolve(null))
-   const draft=await makePhoto(file,affaireId,userId,location,heading)
+   const draft=await makePhoto(file,affaireId,userId,location,photoHeading)
+   if(point?.affaire_id===affaireId)draft.row.point_id=point.id
    if(operatorName){
     draft.author=operatorName.slice(0,160)
     if(activityAvailable)draft.row.operator_name=draft.author
    }
    await savePhotoDraft(draft)
    await refreshPhotos()
-   setPhotoSelected(draft.row)
+   showPhotoOnPlan(draft.row)
    setMessage(draft.row.heading===null?'Photo localisée et enregistrée · azimut indisponible':'Photo localisée et orientée, enregistrée sur la tablette.')
-  }catch(e){setPhotoError(e instanceof Error?e.message:String(e))}
+  }catch(e){setEditPoint(null);setPanel('photos');setPhotoError(e instanceof Error?e.message:String(e))}
   finally{endSave()}
  }
  const refreshProjectMedia=projectData.refreshMedia
  const syncPhotos=useCallback(async()=>{
-  if(offline||!photoDrafts.length||photoSync)return
+  if(offline||!photoDrafts.length||photoUpload.current)return
+  photoUpload.current=true
   setPhotoSync(true);setPhotoError('')
   try{
    for(const draft of photoDrafts){
     await uploadTopoPhoto(draft)
     await removePhotoDraft(draft.row.id)
    }
-   refreshProjectMedia()
   }catch(e){setPhotoError(e&&typeof e==='object'&&'message' in e?String(e.message):String(e))}
-  finally{await refreshPhotos().catch(()=>{});setPhotoSync(false)}
- },[offline,photoDrafts,photoSync,refreshProjectMedia,refreshPhotos])
+  finally{refreshProjectMedia();await refreshPhotos().catch(()=>{});photoUpload.current=false;setPhotoSync(false)}
+ },[offline,photoDrafts,refreshProjectMedia,refreshPhotos])
  useEffect(()=>{
   if(offline||photoError||photoSync||!photoDrafts.length)return
   const timer=window.setTimeout(()=>void syncPhotos(),1800)
   return ()=>clearTimeout(timer)
  },[offline,photoError,photoSync,photoDrafts,syncPhotos])
  async function exportPhotos(){
+  if(exportingPhotos)return
+  setExportingPhotos(true);setPhotoError('')
   try{
    const file=await photoArchive(photos,photoDrafts)
    const url=URL.createObjectURL(file)
    const link=document.createElement('a')
    link.href=url;link.download='photos_'+(active?.reference??'topo')+'.zip';link.click()
    setTimeout(()=>URL.revokeObjectURL(url),2000)
-  }catch(e){setPhotoError(String(e))}
+  }catch(e){setPhotoError(e instanceof Error?e.message:String(e))}
+  finally{setExportingPhotos(false)}
  }
  async function loadTargets(file:File){
   try{
@@ -760,11 +765,39 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
   setEditPoint(null);setPanel(panel===next?null:next)
   if(next==='codes'){setBrowseFamily(null);setCodeSearch('')}
  }
+ function showPhotoOnPlan(photo:TopoPhoto){
+  if(view==='supervision')enterField()
+  setEditPoint(null);setHidden(current=>({...current,photos:false}))
+  setPhotoSelected(photo);setPhotoFocus({...photo});setPanel('photos')
+ }
+ function pickPhoto(point:TopoPoint|null){
+  photoLink.current=point
+  photoInput.current?.click()
+  void requestCompass().catch(()=>{})
+ }
+ function photoPanel(inField:boolean){
+  return <TopoPhotoPanel key={affaireId} photos={photos} drafts={projectPhotoDrafts} points={points} selected={selectedPhoto} offline={offline}
+   nearby={inField?nearbyPhotos:undefined} onClearNearby={()=>setNearbyPhotos(undefined)} onLocate={showPhotoOnPlan} onSelect={photo=>{
+    setPhotoSelected(photo)
+    if(inField&&photo)showPhotoOnPlan(photo)
+   }}/>
+ }
+ function photoActions(){
+  return <div className="topo-sync-actions">
+   <button type="button" className="ghost" disabled={!photos.length||exportingPhotos||offline&&photos.some(photo=>!projectPhotoDrafts.some(draft=>draft.row.id===photo.id))}
+    onClick={()=>void exportPhotos()}><Download size={16}/> {exportingPhotos?'Préparation…':'Exporter le dossier photos'}</button>
+   {projectPhotoDrafts.length>0&&<button type="button" className="ghost" disabled={offline||photoSync} onClick={()=>void syncPhotos()}>
+    {photoSync?'Envoi en cours…':'Envoyer ('+projectPhotoDrafts.length+')'}
+   </button>}
+  </div>
+ }
  function enterField(){
-  setFocusedPoint(null)
+  setFocusedPoint(null);setPhotoFocus(null)
   setView('field');setFullScreen(window.matchMedia('(max-width: 1180px)').matches)
  }
  function openControl(area?:string){
+  setPanel(null);setEditPoint(null);setNearbyPhotos(undefined)
+  if(!offline)refreshProjectMedia()
   setFullScreen(false);setView('supervision')
   if(area)requestAnimationFrame(()=>document.getElementById(area)?.scrollIntoView({block:'start'}))
  }
@@ -778,7 +811,7 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
      `${active.reference} · Aucune mesure enregistrée.`)
    }
    setAffaireId(event.target.value);setOpenGroup(null);setGroupLoaded('');setDescription('')
-   setEditPoint(null);setPanel(null);setMessage('')
+   setEditPoint(null);setPanel(null);setMessage('');setPhotoSelected(null);setPhotoFocus(null);setNearbyPhotos(undefined)
   }}><option value="">Choisir un chantier</option>
    {available.map(a=><option key={a.id} value={a.id}>{a.reference} · {a.title}</option>)}
   </select>
@@ -810,6 +843,7 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
  // Hold the displayed outcome through short transitions. Capture still checks the latest fix.
  const shownQuality=useTopoQualityDisplay(plannedFix,qualityWait,goodFix,Boolean(lastFix&&liveAge<6000))
  const captureProject=Boolean(active&&(!active.configured||projectData.loaded&&projectData.config)&&(!datumVerified||raf)&&!['realisee','archivee','supprimee'].includes(active.status))
+ const canTakePhoto=Boolean(active?.configured&&projectData.config&&!['realisee','archivee','supprimee'].includes(active.status))
  const rc=editPoint?drtkCoordinates(editPoint.point):null
  useEffect(()=>{if(!switchNotice)return;const timeout=window.setTimeout(()=>setSwitchNotice(''),8500);return()=>clearTimeout(timeout)},[switchNotice])
  const ownsCoding=Boolean(editPoint&&(isAdmin||editPoint.point.surveyor_id===userId))
@@ -819,6 +853,12 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
  const editDefinition=editPoint?(editPoint.code===editPoint.point.code?codingFor(editPoint.point).definition:codes.find(c=>c.code===editPoint.code)):null
  return <div className="topo-workspace">
   {view==='field'?<section className={'topo-tablet'+(fullScreen?' topo-tablet-full':'')} aria-label="Tablette terrain">
+   <input ref={photoInput} hidden aria-label="Image terrain" type="file" accept="image/*" capture="environment" onChange={event=>{
+    const file=event.target.files?.[0]
+    if(file)void takePhoto(file,photoLink.current)
+    photoLink.current=null
+    event.target.value=''
+   }}/>
    <div className="topo-tablet-top">
     <div className="topo-tablet-brand"><MapPin size={19}/><strong>Carnet de terrain</strong></div>
     {projectSelect()}
@@ -832,7 +872,10 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
    <div className={'topo-map-stage'+(panel||editPoint?' with-drawer':'')+(cane&&!panel&&!editPoint?' topo-cane':'')}>
     <div className="topo-map-window">
     <TopoMap points={hidden.points?[]:points} fix={liveAge<6000?lastFix:null} fallback={deviceCenter} valid={shownQuality.good} base={base} opacity={baseOpacity/100} projectId={affaireId} openGroup={openGroup?.id} recenter={recenter} focusedPoint={focusedPoint?.affaire_id===affaireId?focusedPoint:null} onPoint={inspectNearby}
-     overlays={overlayLayers} photos={photoMap} target={target} annotationPoints={points} planCrs={crs} showPlanNotes={!hidden.notes&&!hidden.points} showMat={hidden.mat===false} showAlti={hidden.alti===false} onPhoto={photo=>{setEditPoint(null);setPhotoSelected(photo);setPanel('photos')}}/>
+     overlays={overlayLayers} photos={photoMap} target={target} annotationPoints={points} planCrs={crs} showPlanNotes={!hidden.notes&&!hidden.points} showMat={hidden.mat===false} showAlti={hidden.alti===false} focusedPhoto={photoFocus} selectedPhotoId={selectedPhoto?.id} onPhoto={(photo,neighbors)=>{
+      setEditPoint(null);setNearbyPhotos(neighbors.length>1?neighbors.map(item=>item.id):undefined)
+      setPhotoSelected(neighbors.length===1?photo:null);setPanel('photos')
+     }}/>
     <div className="topo-map-status">
      <button className={'topo-quality '+(shownQuality.good?'good':lastFix?'warn':'')} aria-expanded={panel==='gnss'} onClick={()=>showPanel('gnss')}>
       <Radio size={16}/><span><strong>{shownQuality.label}{shownQuality.reason?' · '+shownQuality.reason:''}</strong><small>{lastFix?.satellites??'—'} sat. · H {metric(lastFix?.h_accuracy_m??null)} m · V {metric(lastFix?.v_accuracy_m??null)} m · Canne {validHeight?metric(antennaHeight):'—'} m</small></span>
@@ -847,7 +890,7 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
      <button aria-label="Dessin seul" title="Dessin seul" aria-pressed={base==='none'} onClick={()=>setBase(base==='none'?'plan':'none')}>DAO</button>
      <button aria-label="Couches" title="Couches" onClick={()=>showPanel('layers')}><Layers3 size={19}/></button>
      <button aria-label="Implantation" title="Implantation" onClick={()=>showPanel('stake')}><Crosshair size={19}/></button>
-     <button aria-label="Photos terrain" title="Photos terrain" onClick={()=>showPanel('photos')}><Camera size={19}/></button>
+     <button aria-label="Photos terrain" title="Photos terrain" onClick={()=>{setNearbyPhotos(undefined);showPanel('photos')}}><Camera size={19}/></button>
     </div>
     {target&&stake&&<button className={'topo-stake-guide'+(within?' on-target':'')} onClick={()=>{setEditPoint(null);setPanel('stake')}}>
      {stake.distance<=Math.max(settings.target_tolerance_m*4,.25)?<span className="topo-stake-reticle"><Target size={34}/><i style={{transform:'translate('+Math.max(-12,Math.min(12,-12*stake.dx/Math.max(.25,settings.target_tolerance_m*4)))+'px,'+Math.max(-12,Math.min(12,12*stake.dy/Math.max(.25,settings.target_tolerance_m*4)))+'px)'}}/></span>:<ArrowUp size={26} style={{transform:'rotate('+(stake.azimuth-(heading&&Date.now()-heading.time<12000?heading.angle:0))+'deg)'}}/>}
@@ -958,22 +1001,13 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
       </div>
      </>}
      {panel==='photos'&&<>
-      <input ref={photoInput} hidden aria-label="Image terrain" type="file" accept="image/*" capture="environment" onChange={e=>{const f=e.target.files?.[0];if(f)void takePhoto(f);e.target.value=''}}/>
       <div className="topo-sync-actions">
-       <button disabled={!active?.configured||!captureProject||saving} onClick={()=>photoInput.current?.click()}><Camera size={16}/> Prendre une photo</button>
-       <button className="ghost" onClick={()=>void requestCompass().catch(e=>setPhotoError(String(e)))}>Activer la boussole</button>
-       <button className="ghost" disabled={!photos.length} onClick={()=>void exportPhotos()}>Exporter les photos et métadonnées</button>
-       {photoDrafts.length>0&&<button className="ghost" disabled={offline||photoSync} onClick={()=>void syncPhotos()}>Envoyer les photos en attente</button>}
+       <button type="button" disabled={!canTakePhoto||saving} onClick={()=>pickPhoto(null)}><Camera size={16}/> Prendre une photo</button>
+       <button type="button" className="ghost" onClick={()=>void requestCompass().catch(e=>setPhotoError(String(e)))}>Activer la boussole</button>
       </div>
       {photoError&&<p role="alert">{photoError}</p>}
-      {!active?.configured&&<p className="hint">Les photos sont rattachées à un chantier TOPO configuré.</p>}
-      <p className="hint">Photos originales dans le stockage privé du chantier. Copie locale avant synchronisation.</p>
-      {photoSelected&&<figure className="topo-photo-view">{photoUrl&&<div className="topo-photo-image"><img src={photoUrl} alt={photoSelected.filename}/>
-       <span>{photoCaption(photoSelected,photoSelected.operator_id===userId?operatorName:undefined).map(text=><span key={text}>{text}</span>)}</span>
-      </div>}
-       <figcaption>{photoSelected.filename} · {metric(photoSelected.lat,7)}, {metric(photoSelected.lon,7)} · {photoSelected.heading===null?'Azimut indisponible':metric(photoSelected.heading,0)+'°'}</figcaption>
-      </figure>}
-      {photos.map(photo=><button key={photo.id} className="ghost topo-photo-entry" onClick={()=>setPhotoSelected(photo)}>{photo.filename}</button>)}
+      {photoPanel(true)}
+      {photoActions()}
      </>}
      {panel==='sync'&&<>
       <button disabled={busy||saving||offline||!pending.some(p=>p.surveyor_id===userId)} onClick={()=>void sync()}><RefreshCw size={16}/> Synchroniser</button>
@@ -1012,6 +1046,12 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
       {['EU','EP'].includes(codingFor(editPoint.point).definition.family)&&<TopoNetworkNote key={editPoint.point.id} value={editPoint.description} onChange={description=>setEditPoint({...editPoint,description})}/>}
       <button disabled={saving||busy||offline&&!pendingForProject.some(p=>p.id===editPoint.point.id)} type="submit">Enregistrer la codification</button>
      </form>:<><p>{codingFor(editPoint.point).definition.label}{editPoint.point.vertex_no?' · sommet '+editPoint.point.vertex_no:''}</p>{editPoint.point.description&&<p>{editPoint.point.description}</p>}</>}
+     <div className="topo-sync-actions">{canTakePhoto&&remote.some(point=>point.id===editPoint.point.id&&point.affaire_id===affaireId&&!point.deleted_at)&&
+      <button type="button" className="ghost" disabled={saving} onClick={()=>pickPhoto(editPoint.point)}><Camera size={16}/> Photographier ce point</button>}
+      {photos.some(photo=>photo.point_id===editPoint.point.id)&&<button type="button" className="ghost" onClick={()=>{
+       setNearbyPhotos(photos.filter(photo=>photo.point_id===editPoint.point.id).map(photo=>photo.id));setPhotoSelected(null);setEditPoint(null);setPanel('photos')
+      }}>Photos de ce point</button>}
+     </div>
      {ownsCoding&&editPoint.point.code!==UNCODED&&<button type="button" className="ghost" disabled={!canRemoveCoding||saving||busy}
       onClick={()=>void removeCoding()}>Retirer la codification</button>}
     </section>}
@@ -1044,7 +1084,7 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
     <div className="topo-toolbar-actions"><button onClick={enterField}><MapPin size={17}/> Terrain</button>{onExit&&<button className="ghost" onClick={onExit}>Mes affaires</button>}</div>
    </div>
    <div className="topo-field-layout">
-    <section className="panel topo-supervision">
+    <div className="topo-admin-stack"><section className="panel topo-supervision">
      <div className="panel-head"><h3>Mesures terrain</h3><button className="ghost" disabled={offline} onClick={()=>void refreshRemote()}><RefreshCw size={15}/> Actualiser</button></div>
      <div className="topo-point-table">
       <div className="topo-point-head"><span>Objet</span><span>Horodatage</span><span>Précision H / V</span><span>État</span></div>
@@ -1063,6 +1103,15 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
      </section>}
      {exportControls()}
     </section>
+    {active?.configured&&<section className="panel topo-supervision" aria-label="Photos du chantier">
+     <div className="panel-head"><h3><Camera size={18}/> Photos du chantier · {photos.length}</h3>
+      <button type="button" className="ghost" disabled={offline} onClick={refreshProjectMedia}><RefreshCw size={15}/> Actualiser</button>
+     </div>
+     {projectData.error&&<p role="alert">{projectData.error}</p>}
+     {photoError&&<p role="alert">{photoError}</p>}
+     {photoPanel(false)}
+     {photoActions()}
+    </section>}</div>
     <div className="topo-admin-stack">
      <TopoProjectAdmin project={active} config={projectData.config} organizations={adminOrganizations} isAdmin={isAdmin}
       layers={projectData.layers} changed={()=>setRevision(n=>n+1)} onCreated={id=>{requestedProject.current=id;setRevision(n=>n+1)}}/>

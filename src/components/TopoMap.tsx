@@ -69,11 +69,12 @@ export function drawTopoSymbol(canvas:HTMLCanvasElement,coding:TopoCoding,previe
  context.fill()
 }
 
-export function TopoMap({points,fix,fallback,valid,base,opacity,projectId,openGroup,recenter,focusedPoint,onPoint,overlays,photos,onPhoto,target,annotationPoints,showMat,showAlti,planCrs,showPlanNotes}:{
+export function TopoMap({points,fix,fallback,valid,base,opacity,projectId,openGroup,recenter,focusedPoint,onPoint,overlays,photos,onPhoto,focusedPhoto,selectedPhotoId,target,annotationPoints,showMat,showAlti,planCrs,showPlanNotes}:{
  points:TopoPoint[];fix:GnssFix|null;fallback:GnssFix|null;valid:boolean;base:TopoBase;opacity:number;projectId:string
  openGroup:string|undefined;recenter:number;focusedPoint?:TopoPoint|null;onPoint:(point:TopoPoint,nearby:TopoPoint[])=>void
  annotationPoints:TopoPoint[];showMat:boolean;showAlti:boolean;planCrs:HorizontalCrs;showPlanNotes:boolean
- overlays:TopoLayer[];photos:TopoPhoto[];onPhoto:(photo:TopoPhoto)=>void;target:StakeTarget|null
+ overlays:TopoLayer[];photos:TopoPhoto[];onPhoto:(photo:TopoPhoto,neighbors:TopoPhoto[])=>void
+ focusedPhoto?:TopoPhoto|null;selectedPhotoId?:string;target:StakeTarget|null
 }){
  const host=useRef<HTMLDivElement>(null)
  const map=useRef<L.Map|null>(null)
@@ -170,18 +171,46 @@ export function TopoMap({points,fix,fallback,valid,base,opacity,projectId,openGr
   }
  },[overlays,projectId])
  useEffect(()=>{
-  const layer=photoLayer.current
-  if(!layer)return
+  const layer=photoLayer.current,m=map.current
+  if(!layer||!m)return
   layer.clearLayers()
   for(const photo of photos){
    const icon=document.createElement('span')
    icon.className='topo-photo-pin'
-   icon.textContent=photo.heading===null?'●':'↑'
-   if(photo.heading!==null)icon.style.transform='rotate('+photo.heading+'deg)'
-   L.marker([photo.lat,photo.lon],{title:photo.filename,icon:L.divIcon({html:icon,className:'topo-photo-marker',iconSize:[30,30],iconAnchor:[15,15]})})
-    .on('click',()=>onPhotoRef.current(photo)).addTo(layer)
+   if(photo.heading!==null){
+    const direction=document.createElement('span')
+    direction.className='topo-photo-bearing'
+    direction.style.transform='rotate('+photo.heading+'deg)'
+    icon.append(direction)
+   }
+   const lens=document.createElement('span')
+   lens.className='topo-photo-camera'
+   icon.append(lens)
+   const selected=photo.id===selectedPhotoId
+   L.marker([photo.lat,photo.lon],{title:photo.filename,alt:'Photo terrain · '+photo.filename,zIndexOffset:selected?1100:350,
+    icon:L.divIcon({html:icon,className:'topo-photo-marker'+(selected?' is-selected':''),iconSize:[34,34],iconAnchor:[17,17]})})
+    .on('click',()=>{
+     const anchor=m.latLngToContainerPoint([photo.lat,photo.lon])
+     const neighbors=photos.filter(candidate=>m.latLngToContainerPoint([candidate.lat,candidate.lon]).distanceTo(anchor)<=34)
+     onPhotoRef.current(photo,neighbors)
+    }).addTo(layer)
   }
- },[photos])
+ },[photos,selectedPhotoId])
+ useEffect(()=>{
+  const m=map.current
+  if(!m||!photos.length||points.length||overlays.length||centered.current===projectId)return
+  m.fitBounds(L.latLngBounds(photos.map(photo=>[photo.lat,photo.lon])).pad(.2),{maxZoom:19,padding:[42,42]})
+  centered.current=projectId
+ },[photos,points.length,overlays.length,projectId])
+ useEffect(()=>{
+  if(!focusedPhoto||focusedPhoto.affaire_id!==projectId||!map.current)return
+  const m=map.current
+  const frame=requestAnimationFrame(()=>{
+   m.invalidateSize({pan:false})
+   m.setView([focusedPhoto.lat,focusedPhoto.lon],Math.max(m.getZoom(),19))
+  })
+  return ()=>cancelAnimationFrame(frame)
+ },[focusedPhoto,projectId])
  useEffect(()=>{
   const layer=stakeLayer.current,m=map.current
   if(!layer||!m)return
@@ -351,9 +380,9 @@ export function TopoMap({points,fix,fallback,valid,base,opacity,projectId,openGr
   handledRecenter.current=recenter
   const visible=fix??fallback
   if(visible)map.current.setView([visible.lat,visible.lon],Math.max(map.current.getZoom(),19))
-  else if(points.length)map.current.fitBounds(L.latLngBounds(points.map(p=>[p.lat,p.lon])).pad(.2),{maxZoom:19,padding:[42,42]})
+  else if(points.length||photos.length)map.current.fitBounds(L.latLngBounds([...points,...photos].map(p=>[p.lat,p.lon])).pad(.2),{maxZoom:19,padding:[42,42]})
   else {const bounds=overlaysLayer.current?.getBounds();if(bounds?.isValid())map.current.fitBounds(bounds,{maxZoom:19,padding:[36,36]})}
- },[recenter,fix,fallback,points])
+ },[recenter,fix,fallback,points,photos])
  useEffect(()=>{
   if(!focusedPoint||!map.current)return
   const m=map.current

@@ -1152,3 +1152,20 @@ input::placeholder,textarea::placeholder{color:#648b9a}
 .topo-plan-note::after{content:'';position:absolute;top:100%;left:0;width:41px;height:1px;background:var(--topo-note-color);transform-origin:left;transform:rotate(119deg)}
 .topo-plan-area{transform:translate(-50%,-50%);text-align:center}
 .topo-plan-area::after{display:none}
+
+.topo-photo-panel{display:grid;gap:12px;margin:12px 0}
+.topo-photo-panel section{min-width:0}
+.topo-photo-panel label{display:grid;gap:5px}
+.topo-photo-nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.topo-photo-back{margin-inline-start:auto}
+.topo-photo-list{display:grid;gap:6px;max-height:23rem;overflow:auto;overscroll-behavior:contain}
+.topo-photo-entry{gap:10px;margin:0;text-align:left;align-items:center}
+.topo-photo-entry>svg{flex:none}
+.topo-photo-entry>span,.topo-photo-view figcaption{display:grid;gap:4px;min-width:0}
+.topo-photo-pin{position:relative;width:34px;height:34px;background:#a65a06;isolation:isolate}
+.topo-photo-marker.is-selected .topo-photo-pin{background:#874200;outline:3px solid #ffc367;outline-offset:3px}
+.topo-photo-bearing{position:absolute;inset:-1px;z-index:-1;pointer-events:none}
+.topo-photo-bearing:before{content:'';position:absolute;left:50%;bottom:calc(100% - 1px);transform:translateX(-50%);border:7px solid transparent;border-top:0;border-bottom:10px solid #a65a06;filter:drop-shadow(0 -1px 1px white)}
+.topo-photo-camera{position:relative;width:18px;height:12px;border:2px solid white;border-radius:3px}
+.topo-photo-camera:before{content:'';position:absolute;top:-4px;left:3px;width:7px;height:3px;border-radius:2px;background:white}
+.topo-photo-camera:after{content:'';position:absolute;top:50%;left:50%;width:7px;height:7px;transform:translate(-50%,-50%);border:1.5px solid white;border-radius:50%}

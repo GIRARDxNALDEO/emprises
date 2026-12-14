@@ -59,7 +59,11 @@ export async function uploadTopoPhoto(draft:PhotoDraft){
  if(!supabase)throw Error('Stockage Supabase indisponible.')
  const {error}=await supabase.storage.from('topo-photos').upload(photoPath(draft.row),draft.file,{contentType:draft.file.type,upsert:false})
  if(error&&!['409','Duplicate'].includes((error as {statusCode?:string}).statusCode??'')&&!/already exists/i.test(error.message))throw error
- const insert=await supabase.from('topo_photos').insert(draft.row)
+ let insert=await supabase.from('topo_photos').insert(draft.row)
+ if(draft.row.point_id&&['23503','42501'].includes(insert.error?.code??'')){
+  const linked=await supabase.from('topo_points').select('id').eq('id',draft.row.point_id).eq('affaire_id',draft.row.affaire_id).maybeSingle()
+  if(!linked.error&&!linked.data)insert=await supabase.from('topo_photos').insert({...draft.row,point_id:null})
+ }
  if(insert.error&&insert.error.code!=='23505')throw insert.error
 }
 export async function downloadTopoPhoto(row:TopoPhoto){
@@ -71,8 +75,9 @@ export async function downloadTopoPhoto(row:TopoPhoto){
 export async function photoArchive(photos:TopoPhoto[],drafts:PhotoDraft[]){
  const {zipSync,strToU8}=await import('fflate')
  const files:Record<string,Uint8Array>={}
- const header=['fichier','date_utc','lat_deg','lon_deg','azimut_deg','source_azimut','source_position','precision_H_m','operateur_id','operateur','photo_annotee','annotation']
+ const header=['fichier','date_utc','lat_deg','lon_deg','azimut_deg','source_azimut','source_position','precision_H_m','operateur_id','operateur','point_id','photo_annotee','annotation']
  const rows=[header.join(';')]
+ const features:GeoJSON.Feature<GeoJSON.Point>[]=[]
  for(const row of photos){
   const draft=drafts.find(d=>d.row.id===row.id)
   const file=draft?.file??await downloadTopoPhoto(row)
@@ -84,8 +89,13 @@ export async function photoArchive(photos:TopoPhoto[],drafts:PhotoDraft[]){
    annotated='annotees/'+row.id+'.jpg'
    files[annotated]=new Uint8Array(await (await stampedPhoto(file,row,draft?.author)).arrayBuffer())
   }catch{annotated='';status='Format non lisible pour annotation'}
-  rows.push([name,row.captured_at,row.lat,row.lon,row.heading,row.heading_source,row.location_source,row.h_accuracy_m,row.operator_id,row.operator_name??draft?.author,annotated,status].map(csvCell).join(';'))
+  features.push({type:'Feature',id:row.id,geometry:{type:'Point',coordinates:[row.lon,row.lat]},properties:{
+   fichier:name,photo_annotee:annotated||null,date_utc:row.captured_at,operateur:row.operator_name??draft?.author??null,
+   azimut_deg:row.heading,source_azimut:row.heading_source,source_position:row.location_source,precision_H_m:row.h_accuracy_m,point_id:row.point_id
+  }})
+  rows.push([name,row.captured_at,row.lat,row.lon,row.heading,row.heading_source,row.location_source,row.h_accuracy_m,row.operator_id,row.operator_name??draft?.author,row.point_id,annotated,status].map(csvCell).join(';'))
  }
  files['metadonnees.csv']=strToU8('\uFEFF'+rows.join('\r\n'))
+ files['photos.geojson']=strToU8(JSON.stringify({type:'FeatureCollection',features},null,2))
  return new Blob([new Uint8Array(zipSync(files,{level:0}))],{type:'application/zip'})
 }
