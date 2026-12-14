@@ -1,3 +1,5 @@
+import {isPosition} from './flightLine'
+
 export type ZoneJson = {id:string,name:string,type:string,surface_m2:number,geometry:GeoJSONGeometry,length_m?:number,corridor_half_width_m?:number}
 type GeoJSONGeometry={type:string;coordinates:unknown}
 export function downloadText(name:string,content:string,mime:string){
@@ -7,24 +9,41 @@ export function downloadText(name:string,content:string,mime:string){
 export function exportGeojson(zones:ZoneJson[]){
  downloadText('emprises.geojson',JSON.stringify({type:'FeatureCollection',features:zones.map(z=>({type:'Feature',properties:{id:z.id,name:z.name,type:z.type,surface_m2:z.surface_m2,length_m:z.length_m,corridor_half_width_m:z.corridor_half_width_m},geometry:z.geometry}))},null,2),'application/geo+json')
 }
-function xmlEscape(v:string){return v.replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&apos;'}[c]||c))}
+function coordinateText(value:unknown,closed:boolean){
+ if(!Array.isArray(value)||!value.every(isPosition))throw Error('Coordonnées WGS84 invalides.')
+ const points=value.map(([lon,lat])=>`${lon},${lat},0`)
+ if(new Set(points).size<(closed?3:2))throw Error(closed?'Polygone incomplet.':'Tracé linéaire incomplet.')
+ if(closed&&points[0]!==points.at(-1))points.push(points[0])
+ return points.join(' ')
+}
+
+/** Keep each geometry directly under its own placemark, as in DJI Pilot's area KML. */
+export function buildKml(zones:ZoneJson[]){
+ const placemarks:string[]=[]
+ const ring=(coords:unknown)=>`<LinearRing><coordinates>${coordinateText(coords,true)}</coordinates></LinearRing>`
+ for(const {geometry:{type,coordinates},name} of zones){
+  try{
+   if(type==='LineString'){
+    placemarks.push(`<Placemark><LineString><coordinates>${coordinateText(coordinates,false)}</coordinates></LineString></Placemark>`)
+    continue
+   }
+   if(type!=='Polygon'&&type!=='MultiPolygon')continue
+   const polygons=type==='Polygon'?[coordinates]:coordinates
+   if(!Array.isArray(polygons)||!polygons.length)throw Error('Polygone incomplet.')
+   for(const polygon of polygons){
+    if(!Array.isArray(polygon)||!polygon.length)throw Error('Polygone incomplet.')
+    const outer=`<outerBoundaryIs>${ring(polygon[0])}</outerBoundaryIs>`
+    const holes=polygon.slice(1).map(hole=>`<innerBoundaryIs>${ring(hole)}</innerBoundaryIs>`).join('')
+    placemarks.push(`<Placemark><Polygon>${outer}${holes}</Polygon></Placemark>`)
+   }
+  }catch(error){throw Error(`${name} · ${error instanceof Error?error.message:'Géométrie invalide.'}`)}
+ }
+ if(!placemarks.length)throw Error('Aucun tracé ou polygone à exporter.')
+ return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2">\n<Document>\n${placemarks.join('\n')}\n</Document>\n</kml>\n`
+}
+
 export function exportKml(zones:ZoneJson[]){
- const placemarks=zones.map(z=>{
-  const g=z.geometry
-  if(g.type==='LineString'){
-   const points=g.coordinates as number[][]
-   const kmlPoints=points.map(p=>`${p[0]},${p[1]},0`).join(' ')
-   return `<Placemark><name>${xmlEscape(z.name)}</name><Style><LineStyle><color>ff00d8cc</color><width>3</width></LineStyle></Style><LineString><tessellate>1</tessellate><coordinates>${kmlPoints}</coordinates></LineString></Placemark>`
-  }
-  if(g.type!=='Polygon' && g.type!=='MultiPolygon')return ''
-  const polygons=(g.type==='Polygon'?[g.coordinates]:g.coordinates) as number[][][][]
-  const polys=polygons.map(poly=>{
-   const ring=(coords:number[][])=>coords.map(p=>`${p[0]},${p[1]},0`).join(' ')
-   return `<Polygon><outerBoundaryIs><LinearRing><coordinates>${ring(poly[0])}</coordinates></LinearRing></outerBoundaryIs>${poly.slice(1).map(h=>`<innerBoundaryIs><LinearRing><coordinates>${ring(h)}</coordinates></LinearRing></innerBoundaryIs>`).join('')}</Polygon>`
-  }).join('')
-  return `<Placemark><name>${xmlEscape(z.name)}</name><ExtendedData><Data name="type"><value>${xmlEscape(z.type)}</value></Data></ExtendedData><MultiGeometry>${polys}</MultiGeometry></Placemark>`
- }).join('')
- downloadText('emprises.kml',`<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document>${placemarks}</Document></kml>`,'application/vnd.google-earth.kml+xml')
+ downloadText('emprises.kml',buildKml(zones),'application/vnd.google-earth.kml+xml')
 }
 
 /** ASCII DXF compatible AutoCAD/QGIS. WGS84 geographic coordinates (EPSG:4326).

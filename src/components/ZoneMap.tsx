@@ -5,6 +5,9 @@ import 'leaflet/dist/leaflet.css'
 import type {ZoneJson} from '../lib/exports'
 import {supabase} from '../lib/supabase'
 import {parseKml} from '../lib/importKml'
+const tileOptions={tileSize:256,maxZoom:19,updateWhenZooming:true}
+const ignTile=(layer:string,matrix:string,format='image/png')=>
+ `https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=${layer}&STYLE=normal&TILEMATRIXSET=${matrix}&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=${format}`
 type Props={affaireId:string,zones:ZoneJson[],onSaved:()=>void,canEdit:boolean,altitudeAgl?:number|null}
 export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props){
  const host=useRef<HTMLDivElement|null>(null)
@@ -18,11 +21,11 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
  const group=useRef<L.FeatureGroup|null>(null)
  const editLayer=useRef<L.LayerGroup|null>(null)
  const bufferLayer=useRef<L.LayerGroup|null>(null)
- const parcelLayer=useRef<L.TileLayer.WMS|null>(null)
- const restrictionLayer=useRef<L.TileLayer.WMS|null>(null)
+ const restrictionLayer=useRef<L.TileLayer|null>(null)
  const rteLayer=useRef<L.TileLayer.WMS|null>(null)
  const baseLayer=useRef<L.TileLayer|null>(null)
  const [showParcels,setShowParcels]=useState(false)
+ const [parcelsError,setParcelsError]=useState(false)
  const [showRestrictions,setShowRestrictions]=useState(false)
  const [showRte,setShowRte]=useState(false)
  const [rteError,setRteError]=useState(false)
@@ -71,8 +74,12 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
  useEffect(()=>{active.current=drawingMode;const m=map.current;if(!m)return;const el=m.getContainer();el.classList.toggle('emprises-drawing',drawingMode);if(drawingMode){m.dragging.disable();m.doubleClickZoom.disable()}else{m.dragging.enable();m.doubleClickZoom.enable();liveLine.current?.remove();liveLine.current=null}},[drawingMode])
  useEffect(()=>{
   if(!host.current || map.current)return
-  const m=L.map(host.current).setView([44.45,4.2],11)
-  baseLayer.current=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap contributors',maxZoom:19}).addTo(m)
+  const m=L.map(host.current,{crs:L.CRS.EPSG3857,maxZoom:19,zoomAnimation:false,fadeAnimation:false}).setView([44.45,4.2],11)
+  const pane=m.createPane('operationalTiles')
+  pane.style.zIndex='250'
+  pane.style.pointerEvents='none'
+  const observer=new ResizeObserver(()=>m.invalidateSize({pan:false}))
+  observer.observe(host.current)
   const layer=L.featureGroup().addTo(m);group.current=layer;map.current=m
   vertexLayer.current=L.layerGroup().addTo(m)
   editLayer.current=L.layerGroup().addTo(m)
@@ -91,51 +98,41 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
    if(!liveLine.current)liveLine.current=L.polyline([last,evt.latlng],{color:'#45e7de',weight:2,dashArray:'4 6',interactive:false}).addTo(m)
    else liveLine.current.setLatLngs([last,evt.latlng])
   })
-  return()=>{m.remove();map.current=null;group.current=null;draft.current=null;vertexLayer.current=null;editLayer.current=null;bufferLayer.current=null;liveLine.current=null;searchMarker.current=null;restrictionLayer.current=null;rteLayer.current=null}
+  return()=>{observer.disconnect();m.remove();map.current=null;group.current=null;draft.current=null;vertexLayer.current=null;editLayer.current=null;bufferLayer.current=null;liveLine.current=null;searchMarker.current=null;restrictionLayer.current=null;rteLayer.current=null}
  },[])
  useEffect(()=>{
   if(!map.current)return
   baseLayer.current?.remove()
   baseLayer.current=base==='osm'
-    ?L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap contributors',maxZoom:19}).addTo(map.current)
-    :L.tileLayer('https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/jpeg',{attribution:'© IGN Géoplateforme',maxZoom:19}).addTo(map.current)
+    ?L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{...tileOptions,attribution:'© OpenStreetMap contributors'}).addTo(map.current)
+    :L.tileLayer(ignTile('ORTHOIMAGERY.ORTHOPHOTOS','PM_0_19','image/jpeg'),{...tileOptions,attribution:'© IGN Géoplateforme'}).addTo(map.current)
  },[base])
  useEffect(()=>{
   const m=map.current
-  if(!m)return
-  if(showParcels){
-   const cadastral=L.tileLayer.wms('https://data.geopf.fr/wms-r/wms',{layers:'CADASTRALPARCELS.PARCELLAIRE_EXPRESS',format:'image/png',transparent:true,version:'1.3.0',attribution:'© IGN — Parcellaire Express',opacity:.8})
-   cadastral.addTo(m)
-   parcelLayer.current=cadastral
-  } else if(parcelLayer.current){parcelLayer.current.remove();parcelLayer.current=null}
-  return()=>{parcelLayer.current?.remove();parcelLayer.current=null}
+  setParcelsError(false)
+  if(!m||!showParcels)return
+  const cadastral=L.tileLayer(ignTile('CADASTRALPARCELS.PARCELLAIRE_EXPRESS','PM_0_19'),{
+   ...tileOptions,pane:'operationalTiles',zIndex:2,attribution:'© IGN — Parcellaire Express',opacity:.8,
+  })
+  cadastral.on('tileerror',()=>setParcelsError(true))
+  cadastral.addTo(m)
+  return()=>{cadastral.off();cadastral.remove()}
  },[showParcels])
  useEffect(()=>{
   const m=map.current
-  if(!m)return
-  restrictionLayer.current?.remove()
-  restrictionLayer.current=null
-  if(!showRestrictions){setRestrictionsError(false);return}
   setRestrictionsError(false)
-  // DGAC / IGN: category Open and model flying, edition 2026-06. Not a professional flight authorization.
-  const overlay=L.tileLayer.wms('https://data.geopf.fr/wms-r/wms',{
-   layers:'TRANSPORTS.DRONES.RESTRICTIONS',
-   format:'image/png',
-   transparent:true,
-   version:'1.3.0',
-   opacity:restrictionsOpacity/100,
+  if(!m||!showRestrictions)return
+  const overlay=L.tileLayer(ignTile('TRANSPORTS.DRONES.RESTRICTIONS','PM_3_15'),{
+   ...tileOptions,pane:'operationalTiles',zIndex:1,minZoom:3,maxNativeZoom:15,
    attribution:'Restrictions UAS catégorie Ouverte © DGAC / IGN',
-   maxZoom:19,
-   maxNativeZoom:15,
-   tileSize:512,
-   updateWhenIdle:true,
-   updateWhenZooming:false,
-   keepBuffer:1
   })
   overlay.on('tileerror',()=>setRestrictionsError(true))
   overlay.addTo(m)
   restrictionLayer.current=overlay
-  return()=>{overlay.off();overlay.remove();if(restrictionLayer.current===overlay)restrictionLayer.current=null}
+  return()=>{overlay.off();overlay.remove();restrictionLayer.current=null}
+ },[showRestrictions])
+ useEffect(()=>{
+  restrictionLayer.current?.setOpacity(restrictionsOpacity/100)
  },[showRestrictions,restrictionsOpacity])
  useEffect(()=>{
   if(!map.current)return
@@ -144,9 +141,9 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
   // RTE transport power lines, GeoBretagne OGC WMS (indicative, not a flight obstacle survey).
   setRteError(false)
   const layer=L.tileLayer.wms('https://geobretagne.fr/geoserver/rte/wms',{
+   ...tileOptions,pane:'operationalTiles',zIndex:3,crs:L.CRS.EPSG3857,
    layers:'rte:lignes_aeriennes',format:'image/png',transparent:true,version:'1.1.1',
-   opacity:.9,attribution:'Réseau RTE © RTE / GéoBretagne',maxZoom:19,
-   maxNativeZoom:15,updateWhenIdle:true,updateWhenZooming:false,keepBuffer:1
+   opacity:.9,attribution:'Réseau RTE © RTE / GéoBretagne',maxNativeZoom:15,
   })
   layer.on('tileerror',()=>setRteError(true))
   layer.addTo(map.current);rteLayer.current=layer
@@ -319,6 +316,7 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
   {canEdit&&zones.length>0&&<div className="zone-edit-list"><strong>Modifier les emprises enregistrées</strong><div>{zones.map(z=><button type="button" className="ghost" key={z.id} onClick={()=>startEdit(z)} disabled={busy}>{z.name} · Modifier la forme</button>)}</div></div>}
   {editId&&editGeometry&&<div className="zone-edit-panel"><strong>Édition des sommets</strong><label>Nom<input value={editName} onChange={e=>setEditName(e.target.value)}/></label>{editGeometry.type==='LineString'&&<label>Demi-largeur du vol (m)<input type="number" min="1" max="500" step="1" value={editHalfWidth} onChange={e=>setEditHalfWidth(Math.max(1,Math.min(500,Number(e.target.value)||1)))}/></label>}<label>Technique<select value={editTech} onChange={e=>setEditTech(e.target.value as typeof editTech)}><option value="lidar">LiDAR</option><option value="photogrammetrie">Photogrammétrie</option></select></label><button disabled={busy} onClick={()=>void saveEdit()}>Enregistrer la forme modifiée</button><button type="button" className="ghost" onClick={cancelEdit}>Annuler</button></div>}
   {(showContingency||showGroundBuffer)&&<p className="hint">Bandes de visualisation indicatives : +10 m en STS-01, tampon sol 1:1 facultatif selon le régime. Ce ne sont pas des calculs de périmètres réglementaires validés. Jamais inclus dans le KML de vol.</p>}
+  {showParcels&&parcelsError&&<p className="uas-error" role="status">Une partie du cadastre est indisponible.</p>}
   {(rteError||showRte)&&<div className="map-rte-note">{rteError&&<strong>Couche RTE indisponible : vérifie la source officielle.</strong>}<span>RTE : localisation indicative des lignes du réseau de transport. Ne remplace pas une reconnaissance terrain ou les vérifications d’obstacles.</span><a href="https://odre.opendatasoft.com/explore/dataset/lignes-aeriennes-rte-nv/" target="_blank" rel="noopener noreferrer">Données RTE récentes</a></div>}
   {showRestrictions&&<div className="uas-panel"><div className="uas-panel-top"><strong>Restrictions UAS — catégorie Ouverte</strong><label>Opacité <input type="range" min="20" max="100" step="10" value={restrictionsOpacity} onChange={e=>setRestrictionsOpacity(Number(e.target.value))}/><span>{restrictionsOpacity}%</span></label></div><p>Couche DGAC / IGN, édition juin 2026. La couleur indique une restriction ou un plafond applicable selon la zone : elle ne constitue pas une autorisation de vol professionnel.</p>{restrictionsError&&<p className="uas-error">Le chargement de la couche a rencontré une erreur. Ne conclus pas à l'absence de restriction.</p>}<div className="uas-links"><a href="https://www.geoportail.gouv.fr/donnees/restrictions-uas-categorie-ouverte-et-aeromodelisme" target="_blank" rel="noopener noreferrer">Carte DGAC et légende officielle</a><a href="https://www.sia.aviation-civile.gouv.fr/produits-numeriques-en-libre-disposition/donnees-zones-geographiques-uas.html" target="_blank" rel="noopener noreferrer">Zones géographiques UAS — SIA</a></div></div>}
   {drawingMode&&<p className="hint map-drawing-hint">Mode dessin actif : clique pour placer chaque sommet ({points} point{points>1?'s':''}). Utilise « Retirer dernier point » pour corriger.</p>}

@@ -24,7 +24,7 @@ export function parseKml(content:string):ImportedZone[]{
    const rawLines=descendants(pm,'LineString')
    for(const line of rawLines){
     const raw=descendants(line,'coordinates')[0]?.textContent?.trim()??''
-    const pts=raw.split(/\\s+/).filter(Boolean).map(part=>part.split(',').slice(0,2).map(Number))
+    const pts=raw.split(/\s+/).filter(Boolean).map(part=>part.split(',').slice(0,2).map(Number))
     if(pts.length<2||pts.some(p=>p.length!==2||p.some(v=>!Number.isFinite(v))||Math.abs(p[0])>180||Math.abs(p[1])>90))throw Error('Tracé linéaire KML invalide.')
     const label=descendants(pm,'name')[0]?.textContent?.trim().slice(0,160)||`Linéaire ${out.length+1}`
     out.push({name:label,geometry:{type:'LineString',coordinates:pts}})
