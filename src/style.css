@@ -1146,3 +1146,9 @@ input::placeholder,textarea::placeholder{color:#648b9a}
 .viewer-crs-results{max-height:180px;overflow:auto;display:grid;gap:3px}
 .viewer-crs-results button{text-align:left;justify-content:flex-start}
 @media(min-width:701px){.viewer-drawer-tabs button{min-width:112px}}
+.topo-plan-note-icon{pointer-events:none}
+.topo-plan-note{position:relative;display:grid;gap:2px;width:max-content;max-width:175px;padding:4px 6px;border:1px solid var(--topo-note-color);border-radius:4px;background:#fcfcfaf2;color:#182934;box-shadow:0 1px 3px #0005;font:11px/1.2 system-ui;white-space:pre-line;overflow-wrap:anywhere;transform:translateY(-100%)}
+.topo-plan-note strong{font-weight:750}
+.topo-plan-note::after{content:'';position:absolute;top:100%;left:0;width:41px;height:1px;background:var(--topo-note-color);transform-origin:left;transform:rotate(119deg)}
+.topo-plan-area{transform:translate(-50%,-50%);text-align:center}
+.topo-plan-area::after{display:none}

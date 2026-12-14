@@ -1,3 +1,4 @@
+import {topoPlanNotes} from './topoPlanNotes'
 import {DxfWriter,HatchBoundaryPaths,HatchPolylineBoundary,HatchPredefinedPatterns,pattern,LWPolylineFlags,PolylineFlags,Units,point2d,point3d} from '@tarikjabiri/dxf'
 import {defaultCode,fixedAnchorScale,UNCODED} from './topoCodes'
 import {projectTopo,type HorizontalCrs} from './topoGeodesy'
@@ -144,6 +145,15 @@ export function buildTopoDxf(points: TopoPoint[], crs: HorizontalCrs, withNgf: b
   }else{
    writer.addLWPolyline(coords.map(({x,y})=>({point:point2d(x,y)})),{...options,flags:geometry==='polygon'?LWPolylineFlags.Closed:LWPolylineFlags.None})
   }
+ }
+ if(enabled.has('notes'))for(const {anchor,point,title,lines,color,inline} of topoPlanNotes(points,crs)){
+  const {x,y}=projectTopo(anchor.lon,anchor.lat,crs),height=z(point)
+  const layer='TOPO_ANNOTATIONS'
+  const dx=inline?0:paper(12),dy=inline?0:paper(14)
+  addLayer(layer,'#455a72')
+  if(!inline)writer.addLine(point3d(x,y,height),point3d(x+dx,y+dy,height),{layerName:layer})
+  for(const [index,line] of [title,...lines].entries())
+   textAt(layer,color,x+dx,y+dy-index*paper(3),height,line.replace(/[\r\n\\]/g,' '),2)
  }
  return writer.stringify()
 }

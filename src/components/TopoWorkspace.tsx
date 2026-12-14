@@ -1,3 +1,4 @@
+import {TopoNetworkNote} from './TopoNetworkNote'
 import {TopoMeasureDetails} from './TopoMeasureDetails'
 import {TopoActivity} from './TopoActivity'
 import {TopoLibraryEditor} from './TopoLibraryEditor'
@@ -101,7 +102,7 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
  const [operatorStatus,setOperatorStatus]=useState('')
  const [operatorRefresh,setOperatorRefresh]=useState(0)
  const [withNgf,setWithNgf]=useState(false)
- const [cadLayers,setCadLayers]=useState<CadLayer[]>(['raw','mat','alti','symbols','water'])
+ const [cadLayers,setCadLayers]=useState<CadLayer[]>(['raw','mat','alti','symbols','water','notes'])
  const [depthInput,setDepthInput]=useState('')
  const [matricule,setMatricule]=useState('')
  const [codeSearch,setCodeSearch]=useState('')
@@ -831,7 +832,7 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
    <div className={'topo-map-stage'+(panel||editPoint?' with-drawer':'')+(cane&&!panel&&!editPoint?' topo-cane':'')}>
     <div className="topo-map-window">
     <TopoMap points={hidden.points?[]:points} fix={liveAge<6000?lastFix:null} fallback={deviceCenter} valid={shownQuality.good} base={base} opacity={baseOpacity/100} projectId={affaireId} openGroup={openGroup?.id} recenter={recenter} focusedPoint={focusedPoint?.affaire_id===affaireId?focusedPoint:null} onPoint={inspectNearby}
-     overlays={overlayLayers} photos={photoMap} target={target} annotationPoints={points} showMat={hidden.mat===false} showAlti={hidden.alti===false} onPhoto={photo=>{setEditPoint(null);setPhotoSelected(photo);setPanel('photos')}}/>
+     overlays={overlayLayers} photos={photoMap} target={target} annotationPoints={points} planCrs={crs} showPlanNotes={!hidden.notes&&!hidden.points} showMat={hidden.mat===false} showAlti={hidden.alti===false} onPhoto={photo=>{setEditPoint(null);setPhotoSelected(photo);setPanel('photos')}}/>
     <div className="topo-map-status">
      <button className={'topo-quality '+(shownQuality.good?'good':lastFix?'warn':'')} aria-expanded={panel==='gnss'} onClick={()=>showPanel('gnss')}>
       <Radio size={16}/><span><strong>{shownQuality.label}{shownQuality.reason?' · '+shownQuality.reason:''}</strong><small>{lastFix?.satellites??'—'} sat. · H {metric(lastFix?.h_accuracy_m??null)} m · V {metric(lastFix?.v_accuracy_m??null)} m · Canne {validHeight?metric(antennaHeight):'—'} m</small></span>
@@ -897,7 +898,8 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
        <label>Rotation (° depuis l’est du plan)<input type="number" min="-360" max="360" step="0.1" value={rotation} onChange={e=>setRotation(e.target.value)}/></label>
       </div>}
       <label>Matricule<input maxLength={32} placeholder="Automatique" value={matricule} disabled={saving} onChange={e=>setMatricule(e.target.value)}/></label>
-      <label>Commentaire terrain<input value={openGroup?.description??description} disabled={Boolean(openGroup)} onChange={e=>setDescription(e.target.value)} placeholder="Profondeur, état, matériau…"/></label>
+      <label>Cartouche terrain<textarea rows={2} value={openGroup?.description??description} disabled={Boolean(openGroup)} onChange={e=>setDescription(e.target.value)} placeholder="Nom, état, matériau…"/></label>
+      {!openGroup&&['EU','EP'].includes(selectedCode.family)&&<TopoNetworkNote key={selectedCode.code} value={description} onChange={setDescription}/>}
       </details>}
      </>}
      {panel==='gnss'&&<>
@@ -932,7 +934,7 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
        setBaseOpacity(value)
        try{localStorage.setItem('topo-background-opacity',String(value))}catch{/* Session value remains available */}
       }}/></label>
-      {[{id:'points',label:'Points et autoshapes levés'},{id:'photos',label:'Photos terrain'},{id:'mat',label:'MAT · matricules'},{id:'alti',label:'ALTI · altitudes'},...projectData.layers].map(layer=><label key={layer.id} className="topo-confirm-datum">
+      {[{id:'points',label:'Points et autoshapes levés'},{id:'photos',label:'Photos terrain'},{id:'mat',label:'MAT · matricules'},{id:'alti',label:'ALTI · altitudes'},{id:'notes',label:'Cartouches et surfaces'},...projectData.layers].map(layer=><label key={layer.id} className="topo-confirm-datum">
        <input type="checkbox" checked={layer.id==='mat'||layer.id==='alti'?hidden[layer.id]===false:!hidden[layer.id]} onChange={e=>setHidden({...hidden,[layer.id]:!e.target.checked})}/>{layer.label}{'format' in layer?' · '+layer.format.toUpperCase():''}
       </label>)}
       {isAdmin&&active&&<button onClick={()=>openControl('topo-reference-import')}><Layers3 size={16}/> Importer des couches</button>}
@@ -1006,7 +1008,8 @@ export function TopoWorkspace({affaires,userId,adminOrgIds,organizations=[],init
        {editDefinition.shape.referenceDn&&<label>DN (mm)<input type="number" min="1" max="10000" value={editPoint.dn} onChange={e=>setEditPoint({...editPoint,dn:e.target.value})}/></label>}
        <label>Rotation (°)<input type="number" min="-360" max="360" step="0.1" value={editPoint.rotation} onChange={e=>setEditPoint({...editPoint,rotation:e.target.value})}/></label>
       </div>}
-      <label>Commentaire<input value={editPoint.description} onChange={e=>setEditPoint({...editPoint,description:e.target.value})}/></label>
+      <label>Cartouche terrain<textarea rows={3} value={editPoint.description} onChange={e=>setEditPoint({...editPoint,description:e.target.value})}/></label>
+      {['EU','EP'].includes(codingFor(editPoint.point).definition.family)&&<TopoNetworkNote key={editPoint.point.id} value={editPoint.description} onChange={description=>setEditPoint({...editPoint,description})}/>}
       <button disabled={saving||busy||offline&&!pendingForProject.some(p=>p.id===editPoint.point.id)} type="submit">Enregistrer la codification</button>
      </form>:<><p>{codingFor(editPoint.point).definition.label}{editPoint.point.vertex_no?' · sommet '+editPoint.point.vertex_no:''}</p>{editPoint.point.description&&<p>{editPoint.point.description}</p>}</>}
      {ownsCoding&&editPoint.point.code!==UNCODED&&<button type="button" className="ghost" disabled={!canRemoveCoding||saving||busy}

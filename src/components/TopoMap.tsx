@@ -1,3 +1,5 @@
+import {topoPlanNotes} from '../lib/topoPlanNotes'
+import type {HorizontalCrs} from '../lib/topoGeodesy'
 import {referenceStyle} from '../lib/topoLayerStyle'
 import {useEffect,useRef} from 'react'
 import L from 'leaflet'
@@ -67,10 +69,10 @@ export function drawTopoSymbol(canvas:HTMLCanvasElement,coding:TopoCoding,previe
  context.fill()
 }
 
-export function TopoMap({points,fix,fallback,valid,base,opacity,projectId,openGroup,recenter,focusedPoint,onPoint,overlays,photos,onPhoto,target,annotationPoints,showMat,showAlti}:{
+export function TopoMap({points,fix,fallback,valid,base,opacity,projectId,openGroup,recenter,focusedPoint,onPoint,overlays,photos,onPhoto,target,annotationPoints,showMat,showAlti,planCrs,showPlanNotes}:{
  points:TopoPoint[];fix:GnssFix|null;fallback:GnssFix|null;valid:boolean;base:TopoBase;opacity:number;projectId:string
  openGroup:string|undefined;recenter:number;focusedPoint?:TopoPoint|null;onPoint:(point:TopoPoint,nearby:TopoPoint[])=>void
- annotationPoints:TopoPoint[];showMat:boolean;showAlti:boolean
+ annotationPoints:TopoPoint[];showMat:boolean;showAlti:boolean;planCrs:HorizontalCrs;showPlanNotes:boolean
  overlays:TopoLayer[];photos:TopoPhoto[];onPhoto:(photo:TopoPhoto)=>void;target:StakeTarget|null
 }){
  const host=useRef<HTMLDivElement>(null)
@@ -197,6 +199,36 @@ export function TopoMap({points,fix,fallback,valid,base,opacity,projectId,openGr
   return ()=>{line.remove()}
  },[target,fix])
 
+ useEffect(()=>{
+  const m=map.current
+  if(!m||!showPlanNotes)return
+  const notes=topoPlanNotes(annotationPoints,planCrs)
+  const layer=L.layerGroup().addTo(m)
+  function draw(){
+   layer.clearLayers()
+   if(!m||m.getZoom()<17)return
+   const occupied=new Set<string>()
+   notes.forEach(({anchor,title,color,lines,inline})=>{
+    const location=L.latLng(anchor.lat,anchor.lon),pixel=m.latLngToLayerPoint(location)
+    if(!m.getBounds().contains(location))return
+    const cell=Math.floor(pixel.x/108)+':'+Math.floor(pixel.y/74)
+    if(occupied.has(cell))return
+    occupied.add(cell)
+    const element=document.createElement('span')
+    element.className='topo-plan-note'+(inline?' topo-plan-area':'')
+    element.style.setProperty('--topo-note-color',color)
+    const heading=document.createElement('strong');heading.textContent=title
+    const body=document.createElement('span');body.textContent=lines.join('\n')
+    element.append(heading,body)
+    L.marker(location,{interactive:false,keyboard:false,zIndexOffset:100,icon:L.divIcon({
+     html:element,className:'topo-plan-note-icon',iconSize:[1,1],iconAnchor:inline?[0,0]:[-20,36],
+    })}).addTo(layer)
+   })
+  }
+  draw()
+  m.on('zoomend moveend',draw)
+  return ()=>{m.off('zoomend moveend',draw);layer.remove()}
+ },[annotationPoints,planCrs,showPlanNotes])
  useEffect(()=>{
   const layer=noteLayer.current
   if(!layer)return
