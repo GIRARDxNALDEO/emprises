@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react'
 import L from 'leaflet'
-import {Layers3,PenLine,Upload,ChevronDown,RotateCcw} from 'lucide-react'
+import {Layers3,PenLine,Upload,ChevronDown,RotateCcw,LocateFixed} from 'lucide-react'
 import 'leaflet/dist/leaflet.css'
 import type {ZoneJson} from '../lib/exports'
 import {supabase} from '../lib/supabase'
@@ -8,8 +8,8 @@ import {parseKml} from '../lib/importKml'
 const tileOptions={tileSize:256,maxZoom:19,updateWhenZooming:true}
 const ignTile=(layer:string,matrix:string,format='image/png')=>
  `https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=${layer}&STYLE=normal&TILEMATRIXSET=${matrix}&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=${format}`
-type Props={affaireId:string,zones:ZoneJson[],onSaved:()=>void,canEdit:boolean,altitudeAgl?:number|null}
-export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props){
+type Props={affaireId:string,zones:ZoneJson[],onSaved:()=>void,canEdit:boolean,altitudeAgl?:number|null,focusRequest?:{affaireId:string;zoneId:string}|null,onFocusHandled?:()=>void}
+export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null,focusRequest,onFocusHandled}:Props){
  const host=useRef<HTMLDivElement|null>(null)
  const layerMenu=useRef<HTMLDetailsElement|null>(null)
  const map=useRef<L.Map|null>(null)
@@ -18,6 +18,13 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
  const vertexLayer=useRef<L.LayerGroup|null>(null)
  const liveLine=useRef<L.Polyline|null>(null)
  const searchMarker=useRef<L.CircleMarker|null>(null)
+ const initialFit=useRef(false)
+ const handledFocus=useRef<Props['focusRequest']>(null)
+ const locationWatch=useRef<number|null>(null)
+ const positionMark=useRef<L.CircleMarker|null>(null)
+ const positionAccuracy=useRef<L.Circle|null>(null)
+ const [locating,setLocating]=useState(false)
+ const [locationStatus,setLocationStatus]=useState('')
  const group=useRef<L.FeatureGroup|null>(null)
  const editLayer=useRef<L.LayerGroup|null>(null)
  const bufferLayer=useRef<L.LayerGroup|null>(null)
@@ -71,13 +78,36 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
   }
  },[])
  const active=useRef(false)
- useEffect(()=>{active.current=drawingMode;const m=map.current;if(!m)return;const el=m.getContainer();el.classList.toggle('emprises-drawing',drawingMode);if(drawingMode){m.dragging.disable();m.doubleClickZoom.disable()}else{m.dragging.enable();m.doubleClickZoom.enable();liveLine.current?.remove();liveLine.current=null}},[drawingMode])
+ useEffect(()=>{
+  active.current=drawingMode
+  const m=map.current
+  if(!m)return
+  m.getContainer().classList.toggle('emprises-drawing',drawingMode)
+  if(drawingMode)m.doubleClickZoom.disable()
+  else{m.doubleClickZoom.enable();liveLine.current?.remove();liveLine.current=null}
+ },[drawingMode])
+ function renderDraft(m:L.Map){
+  const vertices=drawing.current
+  const polygon=geometryModeRef.current==='Polygon'&&vertices.length>=3
+  const style={color:'#22c7c1',weight:3,fillColor:'#22c7c1',fillOpacity:.17,dashArray:'7 5',interactive:false,smoothFactor:0,className:'mission-draft'}
+  if(draft.current&&(draft.current instanceof L.Polygon)===polygon)draft.current.setLatLngs(vertices)
+  else{
+   draft.current?.remove()
+   draft.current=(polygon?L.polygon(vertices,style):L.polyline(vertices,style)).addTo(m)
+  }
+ }
  useEffect(()=>{
   if(!host.current || map.current)return
   const m=L.map(host.current,{crs:L.CRS.EPSG3857,maxZoom:19,zoomAnimation:false,fadeAnimation:false}).setView([44.45,4.2],11)
   const pane=m.createPane('operationalTiles')
   pane.style.zIndex='250'
   pane.style.pointerEvents='none'
+  const bufferPane=m.createPane('missionBuffers')
+  bufferPane.style.zIndex='390'
+  bufferPane.style.pointerEvents='none'
+  m.createPane('missionDevicePosition').style.zIndex='450'
+  initialFit.current=false
+  handledFocus.current=null
   const observer=new ResizeObserver(()=>m.invalidateSize({pan:false}))
   observer.observe(host.current)
   const layer=L.featureGroup().addTo(m);group.current=layer;map.current=m
@@ -87,10 +117,8 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
   m.on('click',(evt:L.LeafletMouseEvent)=>{
    if(!active.current)return
    drawing.current.push(evt.latlng);setPoints(drawing.current.length)
-   if(draft.current)draft.current.remove()
-   draft.current=L.polyline(drawing.current,{color:'#22c7c1',weight:3,dashArray:'7 5'}).addTo(m)
+   renderDraft(m)
    L.circleMarker(evt.latlng,{radius:7,color:'#07363a',weight:2,fillColor:'#37e2d5',fillOpacity:1,interactive:false}).addTo(vertexLayer.current!)
-   if(geometryModeRef.current==='Polygon'&&drawing.current.length>=3){draft.current.remove();draft.current=L.polygon(drawing.current,{color:'#22c7c1',weight:3,fillColor:'#22c7c1',fillOpacity:.17,dashArray:'7 5',interactive:false}).addTo(m)}
   })
   m.on('mousemove',(evt:L.LeafletMouseEvent)=>{
    if(!active.current||!drawing.current.length)return
@@ -98,7 +126,7 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
    if(!liveLine.current)liveLine.current=L.polyline([last,evt.latlng],{color:'#45e7de',weight:2,dashArray:'4 6',interactive:false}).addTo(m)
    else liveLine.current.setLatLngs([last,evt.latlng])
   })
-  return()=>{observer.disconnect();m.remove();map.current=null;group.current=null;draft.current=null;vertexLayer.current=null;editLayer.current=null;bufferLayer.current=null;liveLine.current=null;searchMarker.current=null;restrictionLayer.current=null;rteLayer.current=null}
+  return()=>{stopLocation();observer.disconnect();m.remove();map.current=null;group.current=null;draft.current=null;vertexLayer.current=null;editLayer.current=null;bufferLayer.current=null;liveLine.current=null;searchMarker.current=null;restrictionLayer.current=null;rteLayer.current=null}
  },[])
  useEffect(()=>{
   if(!map.current)return
@@ -150,17 +178,38 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
   return()=>{layer.off();layer.remove();if(rteLayer.current===layer)rteLayer.current=null}
  },[showRte])
  useEffect(()=>{
-  if(!group.current)return
-  group.current.clearLayers()
+  const m=map.current,layer=group.current
+  if(!m||!layer)return
+  layer.clearLayers()
   for(const z of zones){
-   const feature={type:'Feature',properties:{name:z.name},geometry:z.geometry} as GeoJSON.Feature
-   L.geoJSON(feature,{style:{color:z.geometry.type==='LineString'?'#ffbf6b':'#009d98',weight:z.geometry.type==='LineString'?5:3,fillOpacity:.16}}).bindTooltip(z.name).addTo(group.current)
+   if(z.id===editId)continue
+   const label=document.createElement('span')
+   label.textContent=z.name
+   const linear=z.geometry.type==='LineString'
+   const style:L.PolylineOptions={color:linear?'#ffbf6b':'#009d98',weight:linear?5:3,
+    fillOpacity:.16,smoothFactor:0,className:'mission-zone-outline'}
+   L.geoJSON(z.geometry as GeoJSON.Geometry,{style}).bindTooltip(label).addTo(layer)
   }
-  if(zones.length && map.current){
-   const bounds=group.current.getBounds()
-   if(bounds?.isValid())map.current.fitBounds(bounds.pad(.2))
+  const bounds=layer.getBounds()
+  if(!initialFit.current&&bounds.isValid()){
+   m.fitBounds(bounds,{padding:[24,24],maxZoom:19,animate:false})
+   initialFit.current=true
   }
- },[zones])
+ },[zones,editId])
+ useEffect(()=>{
+  const m=map.current
+  if(!m||!focusRequest||focusRequest===handledFocus.current||focusRequest.affaireId!==affaireId)return
+  const zone=zones.find(candidate=>candidate.id===focusRequest.zoneId)
+  if(!zone)return
+  const bounds=L.geoJSON(zone.geometry as GeoJSON.Geometry).getBounds()
+  if(!bounds.isValid())return
+  handledFocus.current=focusRequest
+  m.invalidateSize()
+  m.fitBounds(bounds,{padding:[30,30],maxZoom:19,animate:false})
+  m.getContainer().scrollIntoView({block:'center'})
+  m.getContainer().focus({preventScroll:true})
+  onFocusHandled?.()
+ },[affaireId,focusRequest,onFocusHandled,zones])
  // Draggable vertices: editing works on previously imported and hand-drawn polygons.
  function startEdit(z:ZoneJson){
   if(!canEdit||!['Polygon','MultiPolygon','LineString'].includes(z.geometry.type))return
@@ -176,7 +225,7 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
   if(!editGeometry)return
   if(editGeometry.type==='LineString'){
    const points=editGeometry.coordinates as number[][]
-   const shape=L.polyline(points.map(p=>L.latLng(p[1],p[0])),{color:'#15e0c3',weight:4}).addTo(layer)
+   const shape=L.polyline(points.map(p=>L.latLng(p[1],p[0])),{color:'#15e0c3',weight:4,smoothFactor:0,className:'mission-zone-edit'}).addTo(layer)
    points.forEach((point,index)=>{
     const vertex=L.marker([point[1],point[0]],{draggable:true,autoPan:true,icon:L.divIcon({className:'emprises-vertex',html:'<span></span>',iconSize:[18,18],iconAnchor:[9,9]})}).addTo(layer)
     vertex.on('drag',(evt:L.LeafletEvent)=>{
@@ -191,7 +240,7 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
    return()=>{layer.clearLayers()}
   }
   const polys=editGeometry.type==='Polygon'?[editGeometry.coordinates as number[][][]]:editGeometry.coordinates as number[][][][]
-  const drawPolys=()=>L.polygon(polys.map(poly=>poly.map(ring=>ring.map(pt=>L.latLng(pt[1],pt[0])))),{color:'#15e0c3',weight:3,fillOpacity:.08}).addTo(layer)
+  const drawPolys=()=>L.polygon(polys.map(poly=>poly.map(ring=>ring.map(pt=>L.latLng(pt[1],pt[0])))),{color:'#15e0c3',weight:3,fillOpacity:.08,smoothFactor:0,className:'mission-zone-edit'}).addTo(layer)
   const polyShape=drawPolys()
   for(let pi=0;pi<polys.length;pi++)for(let ri=0;ri<polys[pi].length;ri++){
    const ring=polys[pi][ri]
@@ -229,30 +278,63 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
   }catch(e){setMessage(e instanceof Error?e.message:'Modification impossible : vérifie la géométrie.')}
   finally{setBusy(false)}
  }
- // Visual risk overlays only. Never included in the exported flight KML.
  useEffect(()=>{
-  const m=map.current,layer=bufferLayer.current
-  if(!m||!layer)return
-  const draw=()=>{
-   layer.clearLayers()
-   if(!showContingency&&!showGroundBuffer)return
-   const center=m.getCenter(),metresPerPx=40075016.686*Math.cos(center.lat*Math.PI/180)/(256*2**m.getZoom())
-   if(!Number.isFinite(metresPerPx)||metresPerPx<=0)return
+  const layer=bufferLayer.current
+  if(!layer||!showContingency&&!showGroundBuffer)return
+  let alive=true
+  void import('@turf/buffer').then(({default:buffer})=>{
+   if(!alive)return
    for(const z of zones){
-    const geometry={type:'Feature',properties:{},geometry:z.geometry} as GeoJSON.Feature
-    // SVG stroke centred on actual boundary: half of its total width is outside.
-    if(showGroundBuffer&&altitudeAgl!=null&&altitudeAgl>0){
-     L.geoJSON(geometry,{style:{color:'#db7b52',weight:Math.min(900,2*(altitudeAgl+(z.geometry.type==='LineString'?(z.corridor_half_width_m??10):0))/metresPerPx),opacity:.25,fill:false,interactive:false}}).addTo(layer)
-    }
-    if(showContingency){
-     L.geoJSON(geometry,{style:{color:'#f5c66f',weight:Math.min(900,2*(10+(z.geometry.type==='LineString'?(z.corridor_half_width_m??10):0))/metresPerPx),opacity:.67,fill:false,interactive:false}}).addTo(layer)
+    const geometry=z.geometry as GeoJSON.LineString|GeoJSON.Polygon|GeoJSON.MultiPolygon
+    const halfWidth=geometry.type==='LineString'?(z.corridor_half_width_m??10):0
+    const distances=[
+     {distance:showGroundBuffer?(altitudeAgl??0):0,color:'#db7b52',opacity:.14,kind:'ground'},
+     {distance:showContingency?10:0,color:'#f5c66f',opacity:.24,kind:'contingency'},
+    ]
+    for(const {distance,color,opacity,kind} of distances){
+     if(distance<=0)continue
+     try{
+      const shape=buffer(geometry,distance+halfWidth,{units:'meters'})
+      const style:L.PolylineOptions={pane:'missionBuffers',color,weight:1,fillOpacity:opacity,
+       interactive:false,smoothFactor:0,className:'mission-buffer-'+kind}
+      if(shape)L.geoJSON(shape,{style}).addTo(layer)
+     }catch{setMessage('Une enveloppe indicative ne peut pas être calculée pour '+z.name+'.')}
     }
    }
-  }
-  draw()
-  m.on('zoomend moveend',draw)
-  return()=>{m.off('zoomend moveend',draw);layer.clearLayers()}
+  }).catch(()=>{if(alive)setMessage('Le calcul des enveloppes indicatives est indisponible.')})
+  return()=>{alive=false;layer.clearLayers()}
  },[zones,showContingency,showGroundBuffer,altitudeAgl])
+ function stopLocation(){
+  if(locationWatch.current!==null)navigator.geolocation?.clearWatch(locationWatch.current)
+  locationWatch.current=null
+  positionMark.current?.remove();positionMark.current=null
+  positionAccuracy.current?.remove();positionAccuracy.current=null
+ }
+ function toggleLocation(){
+  if(locating){stopLocation();setLocating(false);setLocationStatus('');return}
+  if(!navigator.geolocation){setLocationStatus('Géolocalisation indisponible sur cet appareil.');return}
+  const m=map.current
+  if(!m)return
+  setLocating(true);setLocationStatus('Recherche de ta position…')
+  let center=true
+  locationWatch.current=navigator.geolocation.watchPosition(({coords})=>{
+   if(map.current!==m||locationWatch.current===null)return
+   const at:L.LatLngTuple=[coords.latitude,coords.longitude]
+   const pane='missionDevicePosition'
+   if(!positionMark.current)positionMark.current=L.circleMarker(at,{pane,radius:8,color:'white',weight:3,
+    fillColor:'#147df3',fillOpacity:1,interactive:false,className:'mission-position-dot'}).addTo(m)
+   if(!positionAccuracy.current)positionAccuracy.current=L.circle(at,{pane,radius:coords.accuracy,color:'#147df3',
+    weight:1,fillOpacity:.14,interactive:false,className:'mission-position-accuracy'}).addTo(m)
+   positionMark.current.setLatLng(at).bringToFront()
+   positionAccuracy.current.setLatLng(at).setRadius(coords.accuracy)
+   if(center){m.setView(at,Math.max(17,m.getZoom()),{animate:false});initialFit.current=true;center=false}
+   setLocationStatus('Position du téléphone · précision estimée ± '+Math.ceil(coords.accuracy)+' m')
+  },error=>{
+   if(map.current!==m||locationWatch.current===null)return
+   if(error.code===1){stopLocation();setLocating(false);setLocationStatus('Autorise la géolocalisation du site dans ton navigateur.')}
+   else setLocationStatus('Signal GPS indisponible. Recherche en cours…')
+  },{enableHighAccuracy:true,maximumAge:2000,timeout:12000})
+ }
  async function importKmlFile(file:File){
   if(!supabase||!canEdit)return
   setBusy(true)
@@ -273,7 +355,18 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
   finally{setBusy(false)}
  }
  function reset(){drawing.current=[];draft.current?.remove();draft.current=null;liveLine.current?.remove();liveLine.current=null;vertexLayer.current?.clearLayers();setPoints(0);setDrawingMode(false)}
- function undoPoint(){if(!drawing.current.length)return;drawing.current.pop();draft.current?.remove();draft.current=null;liveLine.current?.remove();liveLine.current=null;vertexLayer.current?.clearLayers();const m=map.current;if(m){drawing.current.forEach(p=>L.circleMarker(p,{radius:7,color:'#07363a',weight:2,fillColor:'#37e2d5',fillOpacity:1,interactive:false}).addTo(vertexLayer.current!));if(drawing.current.length)draft.current=(geometryModeRef.current==='Polygon'&&drawing.current.length>=3?L.polygon(drawing.current,{color:'#22c7c1',weight:3,fillColor:'#22c7c1',fillOpacity:.17,dashArray:'7 5',interactive:false}):L.polyline(drawing.current,{color:'#22c7c1',weight:3,dashArray:'7 5',interactive:false})).addTo(m)}setPoints(drawing.current.length)}
+ function undoPoint(){
+  if(!drawing.current.length)return
+  drawing.current.pop()
+  liveLine.current?.remove();liveLine.current=null
+  vertexLayer.current?.clearLayers()
+  const m=map.current
+  if(m&&drawing.current.length){
+   drawing.current.forEach(p=>L.circleMarker(p,{radius:7,color:'#07363a',weight:2,fillColor:'#37e2d5',fillOpacity:1,interactive:false}).addTo(vertexLayer.current!))
+   renderDraft(m)
+  }else{draft.current?.remove();draft.current=null}
+  setPoints(drawing.current.length)
+ }
  async function searchPlace(e:React.FormEvent){e.preventDefault();const value=query.trim();if(value.length<2){setMessage('Saisis au moins 2 caractères pour chercher une adresse ou une commune.');return}setSearching(true);setPlaces([]);try{const response=await fetch(`https://data.geopf.fr/geocodage/search?q=${encodeURIComponent(value)}&limit=6`);if(!response.ok)throw Error('Le service de recherche IGN est indisponible.');const data=await response.json() as {features?:Array<{geometry?:{coordinates?:number[]},properties?:{label?:string,name?:string}}>};const items=(data.features??[]).flatMap(f=>{const coords=f.geometry?.coordinates;return coords&&coords.length>=2?[{lng:coords[0],lat:coords[1],label:f.properties?.label??f.properties?.name??value}]:[]});setPlaces(items);if(!items.length)setMessage('Aucun lieu trouvé. Précise la commune ou le code postal.')}catch(err){setMessage(err instanceof Error?err.message:'Recherche impossible.')}finally{setSearching(false)}}
  function goToPlace(place:{label:string,lat:number,lng:number}){const m=map.current;if(!m)return;m.setView([place.lat,place.lng],Math.max(m.getZoom(),16));searchMarker.current?.remove();searchMarker.current=L.circleMarker([place.lat,place.lng],{radius:8,color:'#fff',weight:2,fillColor:'#009b98',fillOpacity:1}).addTo(m).bindPopup(place.label).openPopup();setQuery(place.label);setPlaces([])}
  async function save(){
@@ -294,6 +387,7 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
    <div className="map-primary-actions">
     {canEdit&&<div className="geometry-mode" role="group" aria-label="Type de géométrie"><button type="button" className={geometryMode==='Polygon'?'selected':''} onClick={()=>{reset();geometryModeRef.current='Polygon';setGeometryMode('Polygon')}}>Surfacique</button><button type="button" className={geometryMode==='LineString'?'selected':''} onClick={()=>{reset();geometryModeRef.current='LineString';setGeometryMode('LineString')}}>Linéaire</button></div>}
     {canEdit&&<><label className="map-file-action"><Upload size={16}/> Importer KML<input type="file" accept=".kml,application/vnd.google-earth.kml+xml" disabled={busy} onChange={e=>{const file=e.target.files?.[0];if(file)void importKmlFile(file);e.target.value=""}}/></label><button type="button" className={drawingMode?'map-action-active':''} onClick={()=>setDrawingMode(!drawingMode)}><PenLine size={16}/>{drawingMode?'Terminer le dessin':'Dessiner un tracé'}</button></>}
+    <button type="button" className={locating?'map-action-active':'ghost'} aria-pressed={locating} onClick={toggleLocation}><LocateFixed size={17}/> Ma position</button>
     <details className="map-layer-menu" ref={layerMenu}>
      <summary><Layers3 size={17}/> Couches et fonds <ChevronDown size={15}/>{[showParcels,showRestrictions,showRte,showContingency,showGroundBuffer].filter(Boolean).length>0&&<span className="map-layer-count">{[showParcels,showRestrictions,showRte,showContingency,showGroundBuffer].filter(Boolean).length}</span>}</summary>
      <div className="map-layer-panel"><h4>Fonds cartographiques</h4><label>Fond de carte<select value={base} onChange={e=>{setBase(e.target.value as typeof base);if(layerMenu.current)layerMenu.current.open=false}}><option value="osm">Plan OpenStreetMap</option><option value="ortho">Orthophotographie IGN</option></select></label>
@@ -309,6 +403,7 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
      </div>
     </details>
    </div>
+   {locationStatus&&<p className="hint mission-position-status" role="status">{locationStatus}</p>}
    {canEdit&&<div className="map-draw-actions"><label>Nom <input aria-label="Nom de zone" value={name} onChange={e=>setName(e.target.value)} placeholder="Zone 1"/></label>{geometryMode==='LineString'&&<label>Demi-largeur du vol (m)<input type="number" min="1" max="500" step="1" value={corridorHalfWidth} onChange={e=>setCorridorHalfWidth(Math.max(1,Math.min(500,Number(e.target.value)||1)))}/></label>}<label>Acquisition<select aria-label="Type de levé" value={tech} onChange={e=>setTech(e.target.value as typeof tech)}><option value="lidar">LiDAR</option><option value="photogrammetrie">Photogrammétrie</option></select></label>
     <button className="ghost" type="button" disabled={!points} onClick={undoPoint}>Retirer un point</button><button type="button" disabled={points<(geometryMode==='LineString'?2:3)} onClick={()=>void save()}>Enregistrer {points>0?'('+points+')':''}</button><button className="map-quiet-button" type="button" onClick={reset}><RotateCcw size={14}/> Annuler</button>
    </div>}
@@ -320,7 +415,7 @@ export function ZoneMap({affaireId,zones,onSaved,canEdit,altitudeAgl=null}:Props
   {(rteError||showRte)&&<div className="map-rte-note">{rteError&&<strong>Couche RTE indisponible : vérifie la source officielle.</strong>}<span>RTE : localisation indicative des lignes du réseau de transport. Ne remplace pas une reconnaissance terrain ou les vérifications d’obstacles.</span><a href="https://odre.opendatasoft.com/explore/dataset/lignes-aeriennes-rte-nv/" target="_blank" rel="noopener noreferrer">Données RTE récentes</a></div>}
   {showRestrictions&&<div className="uas-panel"><div className="uas-panel-top"><strong>Restrictions UAS — catégorie Ouverte</strong><label>Opacité <input type="range" min="20" max="100" step="10" value={restrictionsOpacity} onChange={e=>setRestrictionsOpacity(Number(e.target.value))}/><span>{restrictionsOpacity}%</span></label></div><p>Couche DGAC / IGN, édition juin 2026. La couleur indique une restriction ou un plafond applicable selon la zone : elle ne constitue pas une autorisation de vol professionnel.</p>{restrictionsError&&<p className="uas-error">Le chargement de la couche a rencontré une erreur. Ne conclus pas à l'absence de restriction.</p>}<div className="uas-links"><a href="https://www.geoportail.gouv.fr/donnees/restrictions-uas-categorie-ouverte-et-aeromodelisme" target="_blank" rel="noopener noreferrer">Carte DGAC et légende officielle</a><a href="https://www.sia.aviation-civile.gouv.fr/produits-numeriques-en-libre-disposition/donnees-zones-geographiques-uas.html" target="_blank" rel="noopener noreferrer">Zones géographiques UAS — SIA</a></div></div>}
   {drawingMode&&<p className="hint map-drawing-hint">Mode dessin actif : clique pour placer chaque sommet ({points} point{points>1?'s':''}). Utilise « Retirer dernier point » pour corriger.</p>}
-  <div ref={host} className="map-canvas"/>
+  <div ref={host} className="map-canvas" aria-label="Carte de l’affaire"/>
   {message&&<p className="hint">{message}</p>}
   <p className="hint">Choisis « Surfacique » (3 points ou plus) ou « Linéaire » (2 points ou plus). En mode linéaire, le KML contient uniquement une ligne ; la largeur de vol est réservée à l'affichage du dossier Préfecture. Les tracés importés sont modifiables sommet par sommet. Le parcellaire est une représentation cartographique, pas un bornage légal.</p>
  </section>
